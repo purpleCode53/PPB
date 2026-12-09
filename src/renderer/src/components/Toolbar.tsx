@@ -7,9 +7,18 @@ interface Props {
   sidebarOpen: boolean
   onToggleSidebar: () => void
   onCaptured: (preview: CapturePreview) => void
+  overviewOpen: boolean
+  onToggleOverview: () => void
 }
 
-export function Toolbar({ tab, sidebarOpen, onToggleSidebar, onCaptured }: Props): React.JSX.Element {
+export function Toolbar({
+  tab,
+  sidebarOpen,
+  onToggleSidebar,
+  onCaptured,
+  overviewOpen,
+  onToggleOverview
+}: Props): React.JSX.Element {
   const api = window.browser.tabs
   const [input, setInput] = useState('')
   const [editing, setEditing] = useState(false)
@@ -87,6 +96,19 @@ export function Toolbar({ tab, sidebarOpen, onToggleSidebar, onCaptured }: Props
       {captureError && <span className="capture-status error">캡처 실패: {captureError}</span>}
       <button disabled={!tab} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">
         ⧉
+      </button>
+      <button
+        className={overviewOpen ? 'on' : ''}
+        onClick={onToggleOverview}
+        aria-label="모든 탭 보기"
+        title="모든 탭 보기 (⇧⌘\)"
+      >
+        <svg className="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="2" y="2.5" width="5" height="4.5" rx="1" />
+          <rect x="9" y="2.5" width="5" height="4.5" rx="1" />
+          <rect x="2" y="9" width="5" height="4.5" rx="1" />
+          <rect x="9" y="9" width="5" height="4.5" rx="1" />
+        </svg>
       </button>
       <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label="AI 패널">
         AI

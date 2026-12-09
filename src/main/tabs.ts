@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, WebContentsView, shell, type WebContents } from 'electron'
-import type { Bounds, LoadError, PageContext, TabInfo, TabsState } from '@shared/types'
+import type { Bounds, LoadError, PageContext, TabInfo, TabThumbnail, TabsState } from '@shared/types'
 import { resolveInput } from './url'
 
 /** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
@@ -15,6 +15,8 @@ function isNewTabUrl(url: string): boolean {
 }
 /** How many closed tabs Cmd+Shift+T can bring back. */
 const MAX_CLOSED_TABS = 25
+/** Width of tab-overview thumbnails, in pixels (about 2× the card size, for Retina). */
+const THUMBNAIL_WIDTH = 560
 /** Chrome's zoom steps, as factors. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
@@ -258,6 +260,27 @@ export class TabManager extends EventEmitter<TabEvents> {
     this.tabs.clear()
     this.order = []
     this.activeId = null
+  }
+
+  /**
+   * Captures every tab for the all-tabs overview. Hidden tabs still hold their last frame,
+   * so they capture too; a tab that fails comes back with `jpeg: null`.
+   */
+  async thumbnails(): Promise<TabThumbnail[]> {
+    return Promise.all(
+      this.order.map(async (id): Promise<TabThumbnail> => {
+        const wc = this.tabs.get(id)?.view.webContents
+        try {
+          if (!wc || wc.isDestroyed()) return { id, jpeg: null }
+          const image = await wc.capturePage(undefined, { stayHidden: true })
+          if (image.isEmpty()) return { id, jpeg: null }
+          const small = image.resize({ width: THUMBNAIL_WIDTH, quality: 'good' })
+          return { id, jpeg: small.toJPEG(80) }
+        } catch {
+          return { id, jpeg: null }
+        }
+      })
+    )
   }
 
   /** Tab ids in tab-strip order. */

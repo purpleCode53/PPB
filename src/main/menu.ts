@@ -181,7 +181,10 @@ export function buildAppMenu({ getTabs, createWindow }: MenuDeps): void {
         { label: '이전 탭 선택', accelerator: 'Alt+CmdOrCtrl+Left', click: () => getTabs()?.activateRelative(-1) },
         hidden('Ctrl+Tab', () => getTabs()?.activateRelative(1)),
         hidden('Ctrl+Shift+Tab', () => getTabs()?.activateRelative(-1)),
-        ...tabNumberKeys
+        ...tabNumberKeys,
+        { type: 'separator' },
+        // Safari's "Show All Tabs" key; Chrome has no equivalent.
+        { label: '모든 탭 보기', accelerator: 'CmdOrCtrl+Shift+\\', click: toUi('tab-overview') }
       ]
     },
     { role: 'windowMenu', label: '창' }

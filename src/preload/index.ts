@@ -18,6 +18,7 @@ const api: BrowserApi = {
     forward: (id) => ipcRenderer.invoke(IPC.tabsForward, id),
     reload: (id) => ipcRenderer.invoke(IPC.tabsReload, id),
     getState: () => ipcRenderer.invoke(IPC.tabsGetState),
+    thumbnails: () => ipcRenderer.invoke(IPC.tabsThumbnails),
     onState: (listener) => {
       const handler = (_e: Electron.IpcRendererEvent, state: TabsState): void => listener(state)
       ipcRenderer.on(IPC.tabsState, handler)

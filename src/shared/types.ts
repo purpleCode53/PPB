@@ -59,7 +59,14 @@ export interface FindResult {
 }
 
 /** Commands the app menu's shortcuts hand to the UI renderer. */
-export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous'
+export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous' | 'tab-overview'
+
+/** A small snapshot of one tab, for the all-tabs overview. */
+export interface TabThumbnail {
+  id: number
+  /** JPEG bytes; null when the page could not be captured. */
+  jpeg: Uint8Array | null
+}
 
 /** API exposed to the browser UI renderer via the preload script. */
 /** CLI coding agents PPB can talk to, using the user's own installed CLI and login. */
@@ -111,6 +118,8 @@ export interface BrowserApi {
     forward(id: number): Promise<void>
     reload(id: number): Promise<void>
     getState(): Promise<TabsState>
+    /** Snapshots of every tab, in tab-strip order, for the all-tabs overview. */
+    thumbnails(): Promise<TabThumbnail[]>
     onState(listener: (state: TabsState) => void): () => void
   }
   layout: {
@@ -159,6 +168,7 @@ export const IPC = {
   tabsForward: 'tabs:forward',
   tabsReload: 'tabs:reload',
   tabsGetState: 'tabs:get-state',
+  tabsThumbnails: 'tabs:thumbnails',
   tabsState: 'tabs:state',
   layoutSetBounds: 'layout:set-bounds',
   aiPageContext: 'ai:page-context',
