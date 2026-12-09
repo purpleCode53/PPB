@@ -259,3 +259,21 @@ button {
 .composer textarea:focus {
   border-color: var(--accent);
 }
+
+.sidebar-new {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+
+.sidebar-new:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.msg.error {
+  background: rgba(230, 80, 80, 0.15);
+  color: #f0a0a0;
+}

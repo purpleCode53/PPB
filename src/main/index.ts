@@ -2,9 +2,13 @@ import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { IPC, type Bounds } from '@shared/types'
 import { TabManager } from './tabs'
-import { askAboutPage } from './ai'
+import { createAiProvider, type AiProvider } from './ai'
+import { loadDevEnv } from './settings'
+
+loadDevEnv()
 
 let tabs: TabManager | null = null
+let ai: AiProvider | null = null
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -49,9 +53,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
   ipcMain.on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
   ipcMain.handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
-  ipcMain.handle(IPC.aiAsk, async (_e, question: string) =>
-    askAboutPage(question, (await tabs?.getActivePageContext()) ?? null)
-  )
+  ipcMain.handle(IPC.aiAsk, async (e, question: string) => {
+    ai ??= createAiProvider()
+    const page = (await tabs?.getActivePageContext()) ?? null
+    return ai.ask({ question, page, onDelta: (text) => e.sender.send(IPC.aiDelta, text) })
+  })
+  ipcMain.handle(IPC.aiReset, () => ai?.reset())
 }
 
 app.whenReady().then(() => {
@@ -61,6 +68,8 @@ app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
+
+app.on('will-quit', () => ai?.dispose())
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

@@ -13,6 +13,28 @@ npm run typecheck
 
 > Electron 바이너리가 설치되지 않았다면 `node node_modules/electron/install.js` 실행.
 
+## AI 설정
+
+AI 기능은 사용자 컴퓨터에 설치된 **Claude Code CLI**를 통해 동작하며, 사용자의 Claude 로그인으로 인증한다 (API 키 불필요).
+
+1. [Claude Code](https://claude.com/claude-code) 설치 후 터미널에서 `claude` 실행 → 로그인
+2. PPB 실행 → AI 패널에서 질문
+
+`claude`를 자동으로 찾지 못하면 아래 중 하나로 지정한다.
+
+- 설정 파일 `<앱 데이터 폴더>/settings.json` (macOS: `~/Library/Application Support/ppb/settings.json`)
+  ```json
+  { "ai": { "provider": "claude-cli", "claudePath": "/path/to/claude", "model": "sonnet" } }
+  ```
+- 환경변수 `PPB_CLAUDE_PATH`, `PPB_CLAUDE_MODEL` (개발 중에는 `.env.example`을 `.env`로 복사해서 사용)
+
+### 개인 정보가 저장소에 들어가지 않도록
+
+- 사용자 설정과 AI 작업 폴더(`ai-workspace/`)는 OS 앱 데이터 폴더에 저장되며 프로젝트 안에 생기지 않는다.
+- `.env`, `*.local.*` 등은 `.gitignore`로 제외된다. 커밋되는 것은 `.env.example`뿐.
+- 환경변수는 실행 시점에만 읽으며 빌드 결과물에 포함되지 않는다.
+- CLI는 도구·MCP·프로젝트 설정 없이(`--tools "" --strict-mcp-config --setting-sources ""`) 실행되고, 대화는 `~/.claude` 세션 기록에 저장되지 않는다(`--no-session-persistence`).
+
 ## 구조
 
 ```
@@ -22,7 +44,12 @@ src/
 │   ├── index.ts             # 창 생성, IPC 핸들러 등록
 │   ├── tabs.ts              # TabManager: 탭마다 WebContentsView 하나
 │   ├── url.ts               # 주소창 입력 → URL / 검색어 판별
-│   └── ai.ts                # AI 레이어 (현재 스텁)
+│   ├── settings.ts          # 사용자 설정 (앱 데이터 폴더 + 환경변수)
+│   └── ai/
+│       ├── provider.ts      # AiProvider 인터페이스
+│       ├── claudeCli.ts     # Claude Code CLI (stream-json) provider
+│       ├── findClaude.ts    # claude 실행 파일 탐색
+│       └── index.ts         # 설정에 따라 provider 생성
 ├── preload/index.ts         # contextBridge로 window.browser API 노출
 └── renderer/                # 브라우저 UI (탭바, 주소창, AI 사이드패널)
 ```
@@ -33,10 +60,12 @@ src/
 - 웹 페이지는 탭마다 별도의 `WebContentsView`(sandbox, Node 접근 없음)로 띄움.
 - UI의 `.content` 영역 크기가 바뀌면 렌더러가 좌표를 메인 프로세스에 보내고, 활성 탭 뷰를 그 위치에 맞춤.
 - AI 사이드패널 → `ai:ask` IPC → 메인 프로세스가 활성 페이지 텍스트를 추출해 AI 레이어에 전달.
-  API 키는 메인 프로세스에서만 다룸.
+  provider가 Claude Code CLI 프로세스(대화당 1개, 상주)와 stream-json으로 통신하고 답변을 스트리밍한다.
+  페이지 텍스트는 페이지가 바뀔 때만 다시 보낸다.
 
 ## 로드맵
 
-1. [ ] `src/main/ai.ts`에 Claude API 연결 (페이지 Q&A, 스트리밍)
+1. [x] Claude Code CLI로 페이지 Q&A (스트리밍, 새 대화)
+1. [ ] 설정 화면 (CLI 경로·모델 선택)
 2. [ ] 에이전트 모드: 클릭/입력/스크롤 도구로 페이지 조작
 3. [ ] 키보드 단축키 (Cmd+T/W/L), 히스토리·북마크

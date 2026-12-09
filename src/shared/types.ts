@@ -44,7 +44,11 @@ export interface BrowserApi {
   }
   ai: {
     getPageContext(): Promise<PageContext | null>
+    /** Resolves with the full answer; chunks arrive earlier through onDelta. */
     ask(question: string): Promise<string>
+    onDelta(listener: (text: string) => void): () => void
+    /** Starts a new conversation. */
+    reset(): Promise<void>
   }
 }
 
@@ -60,5 +64,7 @@ export const IPC = {
   tabsState: 'tabs:state',
   layoutSetBounds: 'layout:set-bounds',
   aiPageContext: 'ai:page-context',
-  aiAsk: 'ai:ask'
+  aiAsk: 'ai:ask',
+  aiDelta: 'ai:delta',
+  aiReset: 'ai:reset'
 } as const

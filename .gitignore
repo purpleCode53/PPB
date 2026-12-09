@@ -1,6 +1,23 @@
+# dependencies / build output
 node_modules/
 out/
 dist/
+
+# OS / logs
 .DS_Store
 *.log
+
+# Personal configuration — never commit.
+# Runtime settings live outside the repo (OS app-data folder); these cover local overrides.
 .env
+.env.*
+!.env.example
+*.local.json
+*.local.*
+.claude/settings.local.json
+ai-workspace/
+
+# Credentials, just in case
+*.pem
+*.key
+credentials*.json
