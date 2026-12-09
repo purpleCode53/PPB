@@ -35,6 +35,17 @@ export function Toolbar({ tab, sidebarOpen, onToggleSidebar, onCaptured }: Props
     if (!editing) setInput(tab?.url ?? '')
   }, [tab?.id, tab?.url, editing])
 
+  // Cmd+L: select the whole address, ready to type over.
+  useEffect(
+    () =>
+      window.browser.onCommand((command) => {
+        if (command !== 'focus-address') return
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }),
+    []
+  )
+
   // A fresh tab is ready to type into, like other browsers.
   useEffect(() => {
     if (tab?.isNewTab) inputRef.current?.focus()

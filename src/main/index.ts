@@ -5,6 +5,7 @@ import { TabManager } from './tabs'
 import { createAiProvider, type AiMode, type AiProvider } from './ai'
 import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
+import { buildAppMenu } from './menu'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 
 loadDevEnv()
@@ -32,6 +33,14 @@ function createWindow(): void {
   })
 
   tabs = new TabManager(win, (state) => win.webContents.send(IPC.tabsState, state))
+  tabs.on('found', (id, result) => {
+    if (id === tabs?.activeTabId && !win.isDestroyed()) {
+      win.webContents.send(IPC.findResult, {
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches
+      })
+    }
+  })
   automation = new Automation(tabs)
   if (loadSettings().automation.exposeEndpoint) {
     void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
@@ -47,6 +56,7 @@ function createWindow(): void {
     ai = null
     automation?.stop()
     automation = null
+    tabs?.dispose()
     tabs = null
   })
 
@@ -74,6 +84,16 @@ function registerIpc(): void {
     return ai.ask({ question, mode, page, onDelta: (text) => e.sender.send(IPC.aiDelta, text) })
   })
   ipcMain.handle(IPC.aiReset, () => ai?.reset())
+  ipcMain.on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
+    const id = tabs?.activeTabId
+    if (id != null) tabs?.find(id, text, forward, newSearch)
+  })
+  ipcMain.on(IPC.findStop, (_e, focusPage: boolean) => {
+    const id = tabs?.activeTabId
+    if (id == null) return
+    tabs?.stopFind(id)
+    if (focusPage) tabs?.webContentsOf(id)?.focus()
+  })
   ipcMain.handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
   ipcMain.handle(IPC.captureSave, (e, id: number) =>
     saveCapture(BrowserWindow.fromWebContents(e.sender), pendingCapture(id))
@@ -123,65 +143,8 @@ function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Pr
   })
 }
 
-/**
- * Chrome-style app menu. Electron's default menu binds Cmd+W to "Close Window",
- * which would close every tab at once; here it closes only the active tab.
- */
-function buildAppMenu(): void {
-  const isMac = process.platform === 'darwin'
-  const closeTab = (win: BrowserWindow | undefined): void => {
-    if (!tabs) return win?.close()
-    const id = tabs.activeTabId
-    // Like Chrome, closing the last tab closes the window.
-    if (id == null || tabs.getState().tabs.length <= 1) return win?.close()
-    tabs.close(id)
-  }
-  const reloadTab = (): void => {
-    const id = tabs?.activeTabId
-    if (id != null) tabs?.reload(id)
-  }
-
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      ...(isMac ? [{ role: 'appMenu' as const }] : []),
-      {
-        label: '파일',
-        submenu: [
-          {
-            label: '새 탭',
-            accelerator: 'CmdOrCtrl+T',
-            click: () => (tabs ? tabs.create() : createWindow())
-          },
-          {
-            label: '탭 닫기',
-            accelerator: 'CmdOrCtrl+W',
-            click: (_item, win) => closeTab(win as BrowserWindow | undefined)
-          },
-          { label: '창 닫기', accelerator: 'CmdOrCtrl+Shift+W', role: 'close' }
-        ]
-      },
-      { role: 'editMenu' },
-      {
-        label: '보기',
-        submenu: [
-          { label: '새로고침', accelerator: 'CmdOrCtrl+R', click: reloadTab },
-          { type: 'separator' },
-          { role: 'toggleDevTools' },
-          { type: 'separator' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
-          { type: 'separator' },
-          { role: 'togglefullscreen' }
-        ]
-      },
-      { role: 'windowMenu' }
-    ])
-  )
-}
-
 app.whenReady().then(() => {
-  buildAppMenu()
+  buildAppMenu({ getTabs: () => tabs, createWindow })
   registerIpc()
   createWindow()
   app.on('activate', () => {
