@@ -1,9 +1,12 @@
-import type { PageContext } from '@shared/types'
+import type { AiAgentId, AiMode, PageContext } from '@shared/types'
+import type { McpStdioServer } from '../automation/playwrightMcp'
 
-export type AiMode = 'chat' | 'agent'
+export type { AiAgentId, AiMode } from '@shared/types'
 
 export interface AskRequest {
   question: string
+  /** Which CLI answers. Providers for a single agent ignore it. */
+  agent?: AiAgentId
   /** `chat` answers from page text; `agent` may drive the browser's tabs (testing, automation). */
   mode: AiMode
   page: PageContext | null
@@ -18,3 +21,6 @@ export interface AiProvider {
   reset(): void
   dispose(): void
 }
+
+/** Starts (if needed) the CDP bridge and returns the Playwright MCP server attached to PPB's tabs. */
+export type BrowserMcpFactory = () => Promise<McpStdioServer>

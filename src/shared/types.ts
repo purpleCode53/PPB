@@ -40,6 +40,31 @@ export interface CapturePreview {
 }
 
 /** API exposed to the browser UI renderer via the preload script. */
+/** CLI coding agents PPB can talk to, using the user's own installed CLI and login. */
+export type AiAgentId = 'claude' | 'codex'
+
+/** `chat` answers from page text; `agent` drives the tabs (Playwright) to test or automate pages. */
+export type AiMode = 'chat' | 'agent'
+
+export interface AiAgentInfo {
+  id: AiAgentId
+  label: string
+  /** Whether the CLI executable was found on this machine. */
+  available: boolean
+  /** How to install / log in, shown when it isn't available. */
+  setupHint: string
+}
+
+export interface AiAgentsState {
+  agents: AiAgentInfo[]
+  defaultAgent: AiAgentId
+}
+
+export interface AskOptions {
+  mode?: AiMode
+  agent?: AiAgentId
+}
+
 export interface BrowserApi {
   tabs: {
     create(url?: string): Promise<number>
@@ -57,13 +82,12 @@ export interface BrowserApi {
   }
   ai: {
     getPageContext(): Promise<PageContext | null>
-    /**
-     * Resolves with the full answer; chunks arrive earlier through onDelta.
-     * `agent` mode lets the AI drive the tabs (Playwright) to test or automate pages.
-     */
-    ask(question: string, mode?: 'chat' | 'agent'): Promise<string>
+    /** The CLI agents and which of them are installed. */
+    agents(): Promise<AiAgentsState>
+    /** Resolves with the full answer; chunks arrive earlier through onDelta. */
+    ask(question: string, options?: AskOptions): Promise<string>
     onDelta(listener: (text: string) => void): () => void
-    /** Starts a new conversation. */
+    /** Starts new conversations (all agents). */
     reset(): Promise<void>
   }
   capture: {
@@ -91,6 +115,7 @@ export const IPC = {
   tabsState: 'tabs:state',
   layoutSetBounds: 'layout:set-bounds',
   aiPageContext: 'ai:page-context',
+  aiAgents: 'ai:agents',
   aiAsk: 'ai:ask',
   aiDelta: 'ai:delta',
   aiReset: 'ai:reset',

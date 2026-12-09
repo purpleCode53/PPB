@@ -393,3 +393,19 @@ button {
   color: var(--accent);
   text-decoration: underline;
 }
+
+.sidebar-agent {
+  flex: none;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  outline: none;
+}
+
+.sidebar-agent:focus {
+  border-color: var(--accent);
+}

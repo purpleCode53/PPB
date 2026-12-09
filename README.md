@@ -23,7 +23,7 @@ npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
 결과물은 `release/<버전>/`에 생기며 git에서 제외된다. 설정은 `electron-builder.yml`.
 
 - 패키지에는 빌드 결과(`out/`)와 `package.json`만 들어간다. `.env`, 소스는 포함되지 않는다.
-- 패키징된 앱은 `.env`를 읽지 않는다. CLI 경로는 자동 탐색되거나 설정 파일 `ai.claudePath`로 지정한다.
+- 패키징된 앱은 `.env`를 읽지 않는다. CLI 경로는 자동 탐색되거나 설정 파일 `ai.claude.path` / `ai.codex.path`로 지정한다.
 - 아직 **코드 서명이 없다**. macOS에서 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 앱을 우클릭 → 열기.
   배포 전에는 Apple Developer ID 서명·공증(notarization), Windows 코드 서명이 필요하다.
 - 아이콘 미설정(기본 Electron 아이콘). `build/icon.png`(1024×1024)를 넣으면 적용된다.
@@ -33,25 +33,41 @@ npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
 
 ## AI 설정
 
-AI 기능은 사용자 컴퓨터에 설치된 **Claude Code CLI**를 통해 동작하며, 사용자의 Claude 로그인으로 인증한다 (API 키 불필요).
+AI 기능은 사용자 컴퓨터에 설치된 **CLI 코딩 에이전트**를 통해 동작하며, 각 CLI의 사용자 로그인으로 인증한다 (API 키 불필요).
+AI 패널 왼쪽 위에서 에이전트를 고른다. 설치되지 않은 CLI는 `(미설치)`로 표시된다. 에이전트마다 대화가 따로 유지된다.
 
-1. [Claude Code](https://claude.com/claude-code) 설치 후 터미널에서 `claude` 실행 → 로그인
-2. PPB 실행 → AI 패널에서 질문
+| 에이전트 | 설치 · 로그인 | PPB가 실행하는 방식 |
+|---|---|---|
+| Claude | [Claude Code](https://claude.com/claude-code) 설치 후 `claude` 실행 → 로그인 | `claude -p` (stream-json) |
+| Codex | `npm i -g @openai/codex` (또는 `brew install codex`) 후 `codex login` | `codex app-server` (JSON-RPC, Codex IDE 연동과 같은 인터페이스) |
 
-`claude`를 자동으로 찾지 못하면 아래 중 하나로 지정한다.
+CLI는 PATH, 흔한 설치 위치, 로그인 셸의 PATH 순으로 찾는다(Finder에서 실행해도 npm/nvm/Homebrew 설치본을 찾도록).
+못 찾거나 모델을 바꾸려면 아래 중 하나로 지정한다.
 
 - 설정 파일 `<앱 데이터 폴더>/settings.json` (macOS: `~/Library/Application Support/ppb/settings.json`)
   ```json
-  { "ai": { "provider": "claude-cli", "claudePath": "/path/to/claude", "model": "sonnet" } }
+  {
+    "ai": {
+      "defaultAgent": "claude",
+      "claude": { "path": "/path/to/claude", "model": "sonnet" },
+      "codex": { "path": "/path/to/codex", "model": "gpt-5.5" }
+    }
+  }
   ```
-- 환경변수 `PPB_CLAUDE_PATH`, `PPB_CLAUDE_MODEL` (개발 중에는 `.env.example`을 `.env`로 복사해서 사용)
+  (예전 형식 `ai.claudePath` / `ai.model`도 Claude 설정으로 읽는다.)
+- 환경변수 `PPB_AI_AGENT`, `PPB_CLAUDE_PATH`, `PPB_CLAUDE_MODEL`, `PPB_CODEX_PATH`, `PPB_CODEX_MODEL` (개발 중에는 `.env.example`을 `.env`로 복사해서 사용)
+
+새 CLI는 `src/main/ai/index.ts`의 `AGENTS` 목록에 항목(바이너리, 설치 안내, provider) 하나를 추가해 붙인다.
 
 ### 개인 정보가 저장소에 들어가지 않도록
 
 - 사용자 설정과 AI 작업 폴더(`ai-workspace/`)는 OS 앱 데이터 폴더에 저장되며 프로젝트 안에 생기지 않는다.
 - `.env`, `*.local.*` 등은 `.gitignore`로 제외된다. 커밋되는 것은 `.env.example`뿐.
 - 환경변수는 실행 시점에만 읽으며 빌드 결과물에 포함되지 않는다.
-- CLI는 도구·MCP·프로젝트 설정 없이(`--tools "" --strict-mcp-config --setting-sources ""`) 실행되고, 대화는 `~/.claude` 세션 기록에 저장되지 않는다(`--no-session-persistence`).
+- AI 작업 폴더는 에이전트별(`ai-workspace/claude`, `ai-workspace/codex`)로 앱 데이터 폴더 안에 있다.
+- Claude는 기본 도구·MCP·프로젝트 설정 없이(`--tools "" --strict-mcp-config --setting-sources ""`) 실행되고, 대화는 `~/.claude` 세션 기록에 저장되지 않는다(`--no-session-persistence`).
+- Codex는 셸 도구·앱·웹 검색을 끄고(`features.shell_tool=false`, `features.apps=false`, `web_search="disabled"`) 읽기 전용 샌드박스, 승인 없음(`approvalPolicy: never`)으로 실행된다. 대화는 `ephemeral` thread라 `~/.codex` 기록에 남지 않는다.
+  단 `~/.codex/config.toml`에 사용자가 등록한 MCP 서버는 Codex가 그대로 불러온다.
 
 ## 자동 테스트 (Playwright MCP)
 
@@ -88,7 +104,8 @@ const page = browser.contexts()[0].pages()[0]
   - 브라우저 수준의 `Target` 도메인(탭 목록, 새 탭, 닫기, 활성화)은 TabManager를 기반으로 직접 구현한다. PPB UI는 노출되지 않는다.
   - 페이지 수준 명령은 각 탭의 `webContents.debugger`로 전달한다(iframe·워커 하위 세션 포함).
 - Playwright MCP는 Electron에 내장된 Node(`ELECTRON_RUN_AS_NODE`)로 실행되므로 사용자 PC에 Node/npx가 필요 없다. 패키지에서는 `app.asar.unpacked`에 풀려 들어간다.
-- 테스트 모드의 Claude CLI는 이 MCP 서버의 도구만 쓸 수 있다. 임의 Node 코드를 실행하는 `browser_run_code_unsafe`는 막혀 있고, 파일·셸 등 기본 도구는 꺼져 있다.
+- 테스트 모드는 Claude와 Codex 모두 지원한다. Claude는 `--mcp-config`, Codex는 `-c mcp_servers.browser.*`로 같은 MCP 서버를 받는다(Codex에서는 이 서버의 도구만 `default_tools_approval_mode="approve"`로 사전 승인).
+- 임의 Node 코드를 실행하는 `browser_run_code_unsafe`는 `src/main/automation/mcpFilter.ts`(stdio 프록시)가 MCP 서버 단에서 목록에서 지우고 호출을 거부한다. 개별 MCP 도구를 막는 옵션이 없는 CLI에도 똑같이 적용된다. Claude는 `--disallowedTools`로 한 번 더 막는다.
 
 ## 구조
 
@@ -103,12 +120,16 @@ src/
 │   ├── automation/
 │   │   ├── cdpBridge.ts     # 탭만 노출하는 CDP 서버 (Playwright 연결 대상)
 │   │   ├── playwrightMcp.ts # 내장 Playwright MCP 실행 설정
+│   │   ├── mcpFilter.ts     # 위험한 MCP 도구를 숨기는 stdio 프록시 (out/main/mcp-filter.js)
 │   │   └── index.ts         # 창별 자동화: 브리지 시작, 엔드포인트 공개
 │   ├── capture.ts           # 페이지 캡처 (보이는 영역 / 전체 페이지 → PNG + 클립보드)
 │   └── ai/
+│       ├── index.ts         # 에이전트 목록(AGENTS)과 에이전트별 provider 라우팅
 │       ├── provider.ts      # AiProvider 인터페이스
+│       ├── prompts.ts       # 공통 시스템 프롬프트, 페이지 컨텍스트 메시지
 │       ├── claudeCli.ts     # Claude Code CLI (stream-json) provider
-│       ├── findClaude.ts    # claude 실행 파일 탐색
+│       ├── codexCli.ts      # Codex CLI (app-server JSON-RPC) provider
+│       ├── findCli.ts       # CLI 실행 파일 탐색 (PATH + 로그인 셸 PATH)
 │       └── index.ts         # 설정에 따라 provider 생성
 ├── preload/index.ts         # contextBridge로 window.browser API 노출
 └── renderer/                # 브라우저 UI (탭바, 주소창, AI 사이드패널)
@@ -120,12 +141,13 @@ src/
 - 웹 페이지는 탭마다 별도의 `WebContentsView`(sandbox, Node 접근 없음)로 띄움.
 - UI의 `.content` 영역 크기가 바뀌면 렌더러가 좌표를 메인 프로세스에 보내고, 활성 탭 뷰를 그 위치에 맞춤.
 - AI 사이드패널 → `ai:ask` IPC → 메인 프로세스가 활성 페이지 텍스트를 추출해 AI 레이어에 전달.
-  provider가 Claude Code CLI 프로세스(대화당 1개, 상주)와 stream-json으로 통신하고 답변을 스트리밍한다.
+  선택한 에이전트의 provider가 CLI 프로세스(대화당 1개, 상주)와 통신하고 답변을 스트리밍한다.
+  Claude는 `claude -p` stream-json, Codex는 `codex app-server`의 thread/turn JSON-RPC(`item/agentMessage/delta` 스트리밍).
   페이지 텍스트는 페이지가 바뀔 때만 다시 보낸다.
 
 ## 로드맵
 
-1. [x] Claude Code CLI로 페이지 Q&A (스트리밍, 새 대화)
+1. [x] Claude Code / Codex CLI로 페이지 Q&A (스트리밍, 새 대화, 에이전트 선택)
 1. [ ] 설정 화면 (CLI 경로·모델 선택)
 2. [x] 에이전트(테스트) 모드: Playwright MCP로 페이지 조작·테스트
 3. [ ] 키보드 단축키 (Cmd+T/W/L), 히스토리·북마크

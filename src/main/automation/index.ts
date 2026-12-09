@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TabManager } from '../tabs'
 import { CdpBridge } from './cdpBridge'
-import { BLOCKED_PLAYWRIGHT_TOOLS, playwrightMcpServer, type McpStdioServer } from './playwrightMcp'
+import { playwrightMcpServer, type McpStdioServer } from './playwrightMcp'
 
 export { BLOCKED_PLAYWRIGHT_TOOLS } from './playwrightMcp'
 
@@ -24,9 +24,9 @@ export class Automation {
   }
 
   /** Playwright MCP wired to this window's tabs, for the built-in AI agent. */
-  async browserMcp(): Promise<{ server: McpStdioServer; blockedTools: string[] }> {
+  async browserMcp(): Promise<McpStdioServer> {
     const outputDir = join(app.getPath('userData'), 'ai-workspace', 'playwright')
-    return { server: playwrightMcpServer(await this.endpoint(), outputDir), blockedTools: BLOCKED_PLAYWRIGHT_TOOLS }
+    return playwrightMcpServer(await this.endpoint(), outputDir)
   }
 
   /**
