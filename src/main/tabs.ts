@@ -20,12 +20,18 @@ const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
 const MAX_PAGE_TEXT = 50_000
 const MAX_SELECTION = 10_000
+/** Every tab's page runs with these; popups created by Electron get them too. */
+const TAB_WEB_PREFERENCES = { sandbox: true, contextIsolation: true, nodeIntegration: false } as const
+/** URLs a page-created popup may start at (`window.open('', name)` opens about:blank first). */
+const POPUP_URL = /^(https?:|about:blank$)/i
 /** net::ERR_ABORTED: the load was stopped or replaced (user stop, new navigation); not a failure. */
 const ERR_ABORTED = -3
 
 interface Tab {
   id: number
   view: WebContentsView
+  /** The page's webContents. Kept here because `view.webContents` is cleared once it is destroyed. */
+  wc: WebContents
   favicon?: string
   loadError?: LoadError
 }
@@ -58,11 +64,24 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   /** Opens a tab and activates it. `index` places it in the tab strip (default: at the end). */
   create(url?: string, index?: number): number {
+    const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES } })
+    const id = this.attach(view, index)
+    void view.webContents.loadURL(url ? resolveInput(url) : NEW_TAB_URL)
+    return id
+  }
+
+  /**
+   * Shows a page-created popup as a tab, keeping the webContents Electron made for it, so the
+   * popup keeps its POST body, `window.name` and `window.opener` (form `target` popups need all three).
+   */
+  private adoptPopup(webContents: WebContents, index: number): void {
+    this.attach(new WebContentsView({ webContents, webPreferences: { ...TAB_WEB_PREFERENCES } }), index)
+  }
+
+  /** Registers a view as a tab, wires its events and activates it. The caller loads its page. */
+  private attach(view: WebContentsView, index?: number): number {
     const id = this.nextId++
-    const view = new WebContentsView({
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
-    })
-    const tab: Tab = { id, view }
+    const tab: Tab = { id, view, wc: view.webContents }
     this.tabs.set(id, tab)
     if (index === undefined || index >= this.order.length) this.order.push(id)
     else this.order.splice(Math.max(0, index), 0, id)
@@ -93,14 +112,37 @@ export class TabManager extends EventEmitter<TabEvents> {
       emit()
     })
     wc.on('found-in-page', (_e, result) => this.emit('found', id, result))
-    // Links that want a new window open as a new tab instead.
-    wc.setWindowOpenHandler(({ url: target }) => {
+    // The page closed itself (`window.close()` in a popup): drop its tab.
+    wc.once('destroyed', () => {
+      if (this.tabs.get(id) === tab) this.close(id)
+    })
+    wc.setWindowOpenHandler((details) => {
+      const { url: target, frameName, postBody } = details
+      // A named window (`window.open(url, 'name')`, `<form target="name">`) or a POST must stay
+      // the page's own popup: Electron creates it, so the POST body, window.name and opener survive,
+      // and a later submit to the same name reuses it instead of opening another tab.
+      if (postBody || (frameName && frameName !== '_blank')) {
+        if (!POPUP_URL.test(target)) return { action: 'deny' }
+        return {
+          action: 'allow',
+          // Tabs outlive the tab that opened them, as in Chrome.
+          outlivesOpener: true,
+          overrideBrowserWindowOptions: { webPreferences: { ...TAB_WEB_PREFERENCES } },
+          createWindow: (options) => {
+            // Electron requires the webContents it passes in; never load the URL again ourselves.
+            const popup = (options as { webContents?: WebContents }).webContents
+            if (!popup) throw new Error('popup webContents missing')
+            this.adoptPopup(popup, this.order.indexOf(id) + 1)
+            return popup
+          }
+        }
+      }
+      // Other links that want a new window open as a new tab.
       if (/^https?:/i.test(target)) this.activate(this.create(target))
       else void shell.openExternal(target)
       return { action: 'deny' }
     })
 
-    void wc.loadURL(url ? resolveInput(url) : NEW_TAB_URL)
     this.activate(id)
     this.emit('added', id)
     return id
@@ -110,14 +152,14 @@ export class TabManager extends EventEmitter<TabEvents> {
     const tab = this.tabs.get(id)
     if (!tab) return
     const index = this.order.indexOf(id)
-    const url = tab.view.webContents.getURL()
+    const url = tab.wc.isDestroyed() ? '' : tab.wc.getURL()
     if (url && !isNewTabUrl(url)) {
       this.closed.push({ url, index })
       if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
     }
-    this.window.contentView.removeChildView(tab.view)
-    tab.view.webContents.close()
     this.tabs.delete(id)
+    this.window.contentView.removeChildView(tab.view)
+    if (!tab.wc.isDestroyed()) tab.wc.close()
     this.order.splice(index, 1)
     this.emit('removed', id)
 
@@ -253,7 +295,7 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Closes every tab's page. Pages outlive their window otherwise (and keep playing audio, etc.). */
   dispose(): void {
     for (const tab of this.tabs.values()) {
-      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close()
+      if (!tab.wc.isDestroyed()) tab.wc.close()
     }
     this.tabs.clear()
     this.order = []
