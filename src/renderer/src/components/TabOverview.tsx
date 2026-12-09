@@ -5,6 +5,8 @@ import { TabIcon } from './TabIcon'
 interface Props {
   state: TabsState
   onClose: () => void
+  /** False while something sits on top (the capture preview), which then gets the keys. */
+  keyboard: boolean
 }
 
 /** Object URL per tab id; undefined while loading, null when the page could not be captured. */
@@ -14,7 +16,7 @@ type Thumbs = Record<number, string | null>
  * All tabs at a glance: a grid of page snapshots (Cmd+Shift+\ or the toolbar button).
  * Click or Enter opens a tab, × closes one, arrow keys move the selection, Esc goes back.
  */
-export function TabOverview({ state, onClose }: Props): React.JSX.Element {
+export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Element {
   const api = window.browser.tabs
   const [thumbs, setThumbs] = useState<Thumbs>({})
   const [selected, setSelected] = useState(state.activeId)
@@ -57,6 +59,12 @@ export function TabOverview({ state, onClose }: Props): React.JSX.Element {
     onClose()
   }
   const close = (id: number): void => {
+    // Select the card that takes its place (the previous one when closing the last card),
+    // and pull focus back from the × button, which is about to disappear.
+    const index = ids.indexOf(id)
+    const neighbour = ids[index + 1] ?? ids[index - 1]
+    if (neighbour !== undefined) setSelected(neighbour)
+    gridRef.current?.focus()
     // Closing the last tab closes the window, like Cmd+W.
     void api.close(id)
   }
@@ -72,7 +80,8 @@ export function TabOverview({ state, onClose }: Props): React.JSX.Element {
     return Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length)
   }
 
-  const onKeyDown = (e: React.KeyboardEvent): void => {
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || isTyping(e.target)) return
     const index = current === null ? -1 : ids.indexOf(current)
     const move = (delta: number): void => {
       const next = Math.min(ids.length - 1, Math.max(0, index + delta))
@@ -88,8 +97,19 @@ export function TabOverview({ state, onClose }: Props): React.JSX.Element {
     else if ((e.key === 'Backspace' || e.key === 'Delete') && current !== null) close(current)
   }
 
+  // On the window rather than the overview element, so the keys keep working wherever focus
+  // ended up (e.g. on <body> after a clicked × button is removed).
+  const onKeyDownRef = useRef(onKeyDown)
+  onKeyDownRef.current = onKeyDown
+  useEffect(() => {
+    if (!keyboard) return
+    const listener = (e: KeyboardEvent): void => onKeyDownRef.current(e)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [keyboard])
+
   return (
-    <div className="overview" role="dialog" aria-label="모든 탭" onKeyDown={onKeyDown}>
+    <div className="overview" role="dialog" aria-label="모든 탭">
       <header className="overview-header">
         <span>탭 {state.tabs.length}개</span>
         <button onClick={onClose} aria-label="모든 탭 보기 닫기" title="닫기 (Esc)">
@@ -149,4 +169,10 @@ export function TabOverview({ state, onClose }: Props): React.JSX.Element {
       </div>
     </div>
   )
+}
+
+/** Typing in the address bar or the AI input keeps its keys (arrows, Backspace, ...). */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
 }

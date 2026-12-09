@@ -119,7 +119,9 @@ export function App(): React.JSX.Element {
         <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
           <AiSidebar tab={active} />
         </div>
-        {overviewOpen && <TabOverview state={state} onClose={() => setOverviewOpen(false)} />}
+        {overviewOpen && (
+          <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
+        )}
       </div>
       {preview && <CapturePreview key={preview.id} preview={preview} onClose={closePreview} />}
     </div>
