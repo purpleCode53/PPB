@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CapturePreview, TabInfo } from '@shared/types'
+import { errorMessage } from '../errorMessage'
 
 interface Props {
   tab: TabInfo | null
@@ -24,7 +25,7 @@ export function Toolbar({ tab, sidebarOpen, onToggleSidebar, onCaptured }: Props
       const preview = await window.browser.capture.showMenu(r.left, r.bottom + 4)
       if (preview) onCaptured(preview)
     } catch (err) {
-      setCaptureError(err instanceof Error ? err.message : String(err))
+      setCaptureError(errorMessage(err) ?? '알 수 없는 오류가 발생했습니다.')
       hideTimer.current = window.setTimeout(() => setCaptureError(null), 6000)
     }
   }

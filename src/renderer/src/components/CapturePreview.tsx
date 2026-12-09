@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CapturePreview as Preview } from '@shared/types'
+import { errorMessage } from '../errorMessage'
 
 interface Props {
   preview: Preview
@@ -33,7 +34,7 @@ export function CapturePreview({ preview, onClose }: Props): React.JSX.Element {
     try {
       setStatus(await action())
     } catch (err) {
-      setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
+      setStatus({ kind: 'error', message: errorMessage(err) ?? '알 수 없는 오류가 발생했습니다.' })
     } finally {
       setBusy(false)
     }

@@ -19,6 +19,9 @@ export interface Capture {
  * `visible` grabs the current viewport; `full` renders the whole scrollable page via CDP.
  */
 export async function capturePage(wc: WebContents, mode: CaptureMode): Promise<Capture> {
+  // Dev-only switch to exercise the failure UI: "1" fails with no cause, any other text is the cause.
+  const forcedFailure = app.isPackaged ? undefined : process.env.PPB_DEBUG_CAPTURE_FAIL
+  if (forcedFailure) throw new Error(forcedFailure === '1' ? '' : forcedFailure)
   const png = mode === 'full' ? await captureFullPage(wc) : (await wc.capturePage()).toPNG()
   const image = nativeImage.createFromBuffer(png)
   if (image.isEmpty()) throw new Error('캡처한 이미지가 비어 있습니다.')
