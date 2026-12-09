@@ -11,6 +11,24 @@ npm run build      # 프로덕션 빌드 → out/
 npm run typecheck
 ```
 
+## 패키징 (electron-builder)
+
+```bash
+npm run dist:mac     # macOS .dmg + .zip (arm64, x64)
+npm run dist:win     # Windows 설치 파일 (.exe, NSIS)
+npm run dist:linux   # Linux AppImage
+npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
+```
+
+결과물은 `release/<버전>/`에 생기며 git에서 제외된다. 설정은 `electron-builder.yml`.
+
+- 패키지에는 빌드 결과(`out/`)와 `package.json`만 들어간다. `.env`, 소스는 포함되지 않는다.
+- 패키징된 앱은 `.env`를 읽지 않는다. CLI 경로는 자동 탐색되거나 설정 파일 `ai.claudePath`로 지정한다.
+- 아직 **코드 서명이 없다**. macOS에서 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 앱을 우클릭 → 열기.
+  배포 전에는 Apple Developer ID 서명·공증(notarization), Windows 코드 서명이 필요하다.
+- 아이콘 미설정(기본 Electron 아이콘). `build/icon.png`(1024×1024)를 넣으면 적용된다.
+- Windows/Linux 빌드는 해당 OS(또는 CI)에서 하는 것이 안전하다.
+
 > Electron 바이너리가 설치되지 않았다면 `node node_modules/electron/install.js` 실행.
 
 ## AI 설정

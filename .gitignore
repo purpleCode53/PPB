@@ -21,3 +21,11 @@ ai-workspace/
 *.pem
 *.key
 credentials*.json
+
+# packaged builds
+release/
+
+# editor / IDE (personal workspace settings)
+.idea/
+.vscode/
+*.swp

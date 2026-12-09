@@ -1,0 +1,42 @@
+appId: app.ppb.browser
+productName: PPB
+directories:
+  output: release/${version}
+  buildResources: build
+
+# Only the compiled app goes into the package. Source, .env and other local files stay out.
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+
+asar: true
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  # Unsigned until a Developer ID certificate is configured (CSC_LINK / CSC_KEY_PASSWORD env vars).
+  identity: null
+
+dmg:
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  target: [AppImage]
+  category: Network
+  artifactName: ${productName}-${version}.${ext}
+
+publish: null
