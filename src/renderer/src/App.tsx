@@ -65,7 +65,10 @@ export function App(): React.JSX.Element {
       />
       <div className="main">
         <div className="content" ref={contentRef} />
-        {sidebarOpen && <AiSidebar tab={active} />}
+        {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
+        <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
+          <AiSidebar tab={active} />
+        </div>
       </div>
       {preview && <CapturePreview key={preview.id} preview={preview} onClose={closePreview} />}
     </div>
