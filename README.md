@@ -14,13 +14,15 @@ npm run typecheck
 ## 패키징 (electron-builder)
 
 ```bash
-npm run dist:mac     # macOS .dmg + .zip (arm64, x64)
+npm run dist:mac     # macOS .dmg (Apple Silicon arm64)
 npm run dist:win     # Windows 설치 파일 (.exe, NSIS)
 npm run dist:linux   # Linux AppImage
 npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
 ```
 
 결과물은 `release/<버전>/`에 생기며 git에서 제외된다. 설정은 `electron-builder.yml`.
+
+QC를 통과해 main에 반영된 버전은 그때마다 패키징한다(Apple Silicon dmg와 `mac-arm64/PPB.app`). 반영 전 PR 브랜치에서는 패키징하지 않는다. `.app`은 직접 실행하는 데 쓰므로 지우지 않고, 로컬 `release/`의 예전 버전은 오너가 요청할 때만 정리한다.
 
 - 패키지에는 빌드 결과(`out/`)와 `package.json`만 들어간다. `.env`, 소스는 포함되지 않는다.
 - 패키징된 앱은 `.env`를 읽지 않는다. CLI 경로는 자동 탐색되거나 설정 파일 `ai.claude.path` / `ai.codex.path`로 지정한다.

@@ -20,11 +20,11 @@ asarUnpack:
 
 mac:
   category: public.app-category.productivity
+  # Apple Silicon dmg only. zip is for auto-update (publish is off) and Intel Macs
+  # are not supported, so both are left out to keep each release small (~125MB dmg).
   target:
     - target: dmg
-      arch: [arm64, x64]
-    - target: zip
-      arch: [arm64, x64]
+      arch: [arm64]
   # Unsigned until a Developer ID certificate is configured (CSC_LINK / CSC_KEY_PASSWORD env vars).
   identity: null
 
