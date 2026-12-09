@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult } from './provider'
 import type { CliAgentOptions } from './claudeCli'
+import type { AiUsageLimit } from '@shared/types'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import type { McpStdioServer } from '../automation/playwrightMcp'
@@ -325,6 +326,26 @@ export class CodexCliProvider implements AiProvider {
       case 'error':
         if (!params.willRetry) pending.error = params.error?.message ?? params.message
         return
+      case 'thread/tokenUsage/updated': {
+        const usage = params.tokenUsage ?? {}
+        const n = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+        emit({
+          type: 'usage',
+          usage: {
+            // `last` is the latest model call, i.e. the conversation as the model sees it now.
+            contextTokens: n(usage.last?.totalTokens),
+            contextWindow: n(usage.modelContextWindow),
+            inputTokens: n(usage.total?.inputTokens),
+            outputTokens: n(usage.total?.outputTokens)
+          }
+        })
+        return
+      }
+      case 'account/rateLimits/updated': {
+        const limits = codexLimits(params.rateLimits)
+        if (limits.length) emit({ type: 'usage', usage: { limits } })
+        return
+      }
       case 'turn/completed': {
         const turn = params.turn ?? {}
         this.pending = null
@@ -338,4 +359,28 @@ export class CodexCliProvider implements AiProvider {
       }
     }
   }
+}
+
+/** A window length as the status bar shows it: 300 min → `5시간`, 10080 min → `주간`. */
+function windowLabel(minutes: number): string {
+  if (minutes === 10080) return '주간'
+  if (minutes % 1440 === 0) return `${minutes / 1440}일`
+  if (minutes % 60 === 0) return `${minutes / 60}시간`
+  return `${minutes}분`
+}
+
+/** `account/rateLimits/updated` → limits (primary is the short window, secondary the weekly one). */
+function codexLimits(rateLimits: any): AiUsageLimit[] {
+  const limits: AiUsageLimit[] = []
+  for (const id of ['primary', 'secondary'] as const) {
+    const w = rateLimits?.[id]
+    if (typeof w?.usedPercent !== 'number') continue
+    limits.push({
+      id,
+      label: typeof w.windowDurationMins === 'number' ? windowLabel(w.windowDurationMins) : id,
+      usedPercent: Math.round(w.usedPercent),
+      resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt : undefined
+    })
+  }
+  return limits
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AiAgentId, AiAgentInfo, AiEvent, TabInfo } from '@shared/types'
+import type { AiAgentId, AiAgentInfo, AiEvent, AiUsage, TabInfo } from '@shared/types'
 import { Markdown } from './Markdown'
 import { Favicon } from './TabIcon'
+import { UsageBar } from './UsageBar'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
@@ -36,6 +37,8 @@ function applyEvent(blocks: Block[], ev: AiEvent): Block[] {
       return blocks.map((b) =>
         b.kind === 'tool' && b.id === ev.id ? { ...b, status: ev.ok ? 'done' : 'failed', output: ev.output } : b
       )
+    case 'usage':
+      return blocks // shown in the usage bar, not the transcript
   }
 }
 
@@ -121,6 +124,8 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
   const [agentId, setAgentId] = useState<AiAgentId>('claude')
   /** Each agent keeps its own conversation (in the panel and in the main process). */
   const [histories, setHistories] = useState<Histories>({})
+  /** Token usage per agent, for the bar under the input. */
+  const [usage, setUsage] = useState<Partial<Record<AiAgentId, AiUsage>>>({})
   const [pendingAgent, setPendingAgent] = useState<AiAgentId | null>(null)
   const [input, setInput] = useState('')
   /** Whether the active tab goes with the question (the chip above the input). */
@@ -152,6 +157,10 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
       window.browser.ai.onEvent((ev) => {
         const id = pendingRef.current
         if (!id) return
+        if (ev.type === 'usage') {
+          setUsage((u) => ({ ...u, [id]: { ...u[id], ...ev.usage } }))
+          return
+        }
         setHistories((h) => {
           const list = h[id] ?? []
           const last = list[list.length - 1]
@@ -226,6 +235,10 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
     epochRef.current++
     await window.browser.ai.reset()
     setHistories({})
+    // Plan limits belong to the account and stay; the conversation's numbers start over.
+    setUsage((u) =>
+      Object.fromEntries(Object.entries(u).map(([id, x]) => [id, x?.limits ? { limits: x.limits } : {}]))
+    )
     inputRef.current?.focus()
   }
 
@@ -370,6 +383,7 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
           )}
         </div>
       </form>
+      <UsageBar usage={usage[agentId]} />
     </aside>
   )
 }
