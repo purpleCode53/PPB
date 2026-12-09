@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, WebContentsView, shell } from 'electron'
+import { BrowserWindow, WebContentsView, shell, type WebContents } from 'electron'
 import type { Bounds, PageContext, TabInfo, TabsState } from '@shared/types'
 import { resolveInput } from './url'
 
@@ -132,6 +132,14 @@ export class TabManager {
       // Pages like chrome error pages may refuse script execution.
     }
     return { url: wc.getURL(), title: wc.getTitle(), text: String(text).slice(0, MAX_PAGE_TEXT) }
+  }
+
+  get activeTabId(): number | null {
+    return this.activeId
+  }
+
+  webContentsOf(id: number): WebContents | undefined {
+    return this.tabs.get(id)?.view.webContents
   }
 
   getState(): TabsState {

@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { IPC, type Bounds } from '@shared/types'
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { IPC, type Bounds, type CaptureMode, type CapturePreview } from '@shared/types'
 import { TabManager } from './tabs'
 import { createAiProvider, type AiProvider } from './ai'
 import { loadDevEnv } from './settings'
+import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 
 loadDevEnv()
 
@@ -59,6 +60,53 @@ function registerIpc(): void {
     return ai.ask({ question, page, onDelta: (text) => e.sender.send(IPC.aiDelta, text) })
   })
   ipcMain.handle(IPC.aiReset, () => ai?.reset())
+  ipcMain.handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
+  ipcMain.handle(IPC.captureSave, (e, id: number) =>
+    saveCapture(BrowserWindow.fromWebContents(e.sender), pendingCapture(id))
+  )
+  ipcMain.handle(IPC.captureCopy, (_e, id: number) => copyCapture(pendingCapture(id)))
+  ipcMain.handle(IPC.captureDiscard, (_e, id: number) => void captures.delete(id))
+  ipcMain.handle(IPC.captureReveal, (_e, path: string) => shell.showItemInFolder(path))
+}
+
+/** Captures waiting in a preview, by id. Removed when the preview closes. */
+const captures = new Map<number, Capture>()
+let nextCaptureId = 1
+
+function pendingCapture(id: number): Capture {
+  const capture = captures.get(id)
+  if (!capture) throw new Error('캡처를 찾을 수 없습니다.')
+  return capture
+}
+
+/** Native menu so it is drawn above the page view (an HTML dropdown would sit underneath it). */
+function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Promise<CapturePreview | null> {
+  const win = BrowserWindow.fromWebContents(sender)
+  const activeId = tabs?.activeTabId
+  const wc = activeId != null ? tabs?.webContentsOf(activeId) : undefined
+  if (!win || !wc) return Promise.resolve(null)
+
+  return new Promise((resolve, reject) => {
+    let chosen = false
+    const run = (mode: CaptureMode) => () => {
+      chosen = true
+      capturePage(wc, mode).then((capture) => {
+        const id = nextCaptureId++
+        captures.set(id, capture)
+        resolve({ id, png: capture.png, width: capture.width, height: capture.height })
+      }, reject)
+    }
+    Menu.buildFromTemplate([
+      { label: '보이는 영역 캡처', click: run('visible') },
+      { label: '전체 페이지 캡처', click: run('full') }
+    ]).popup({
+      window: win,
+      x: Math.round(x),
+      y: Math.round(y),
+      // `click` fires before `callback`, so an unset flag here means the menu was dismissed.
+      callback: () => setTimeout(() => !chosen && resolve(null))
+    })
+  })
 }
 
 app.whenReady().then(() => {

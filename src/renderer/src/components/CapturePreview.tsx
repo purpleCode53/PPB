@@ -1,0 +1,92 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { CapturePreview as Preview } from '@shared/types'
+
+interface Props {
+  preview: Preview
+  onClose: () => void
+}
+
+type Status = { kind: 'saved'; path: string } | { kind: 'copied' } | { kind: 'error'; message: string } | null
+
+/** Shows a fresh capture; nothing is saved or copied until the user picks an action. */
+export function CapturePreview({ preview, onClose }: Props): React.JSX.Element {
+  const api = window.browser.capture
+  const [status, setStatus] = useState<Status>(null)
+  const [busy, setBusy] = useState(false)
+
+  const url = useMemo(
+    () => URL.createObjectURL(new Blob([new Uint8Array(preview.png)], { type: 'image/png' })),
+    [preview]
+  )
+  useEffect(() => () => URL.revokeObjectURL(url), [url])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const run = async (action: () => Promise<Status>): Promise<void> => {
+    setBusy(true)
+    try {
+      setStatus(await action())
+    } catch (err) {
+      setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = (): Promise<void> =>
+    run(async () => {
+      const path = await api.save(preview.id)
+      return path ? { kind: 'saved', path } : status
+    })
+  const copy = (): Promise<void> =>
+    run(async () => {
+      await api.copy(preview.id)
+      return { kind: 'copied' }
+    })
+
+  return (
+    <div className="capture-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="capture-dialog" role="dialog" aria-label="캡처 미리보기">
+        <header>
+          <span>캡처 미리보기</span>
+          <span className="capture-size">
+            {preview.width}×{preview.height}
+          </span>
+          <button className="capture-close" onClick={onClose} aria-label="닫기">
+            ✕
+          </button>
+        </header>
+        <div className="capture-image">
+          <img src={url} alt="캡처한 페이지" />
+        </div>
+        <footer>
+          <span className={`capture-message${status?.kind === 'error' ? ' error' : ''}`}>
+            {status?.kind === 'saved' && (
+              <>
+                저장됨 ·{' '}
+                <button className="link" onClick={() => void api.reveal(status.path)} title={status.path}>
+                  폴더에서 보기
+                </button>
+              </>
+            )}
+            {status?.kind === 'copied' && '클립보드에 복사됨'}
+            {status?.kind === 'error' && `실패: ${status.message}`}
+          </span>
+          <button onClick={onClose}>닫기</button>
+          <button disabled={busy} onClick={() => void copy()}>
+            클립보드 복사
+          </button>
+          <button className="primary" disabled={busy} onClick={() => void save()}>
+            저장…
+          </button>
+        </footer>
+      </div>
+    </div>
+  )
+}

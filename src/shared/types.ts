@@ -28,6 +28,17 @@ export interface PageContext {
   text: string
 }
 
+export type CaptureMode = 'visible' | 'full'
+
+/** A capture held in memory, shown in the preview before anything is saved. */
+export interface CapturePreview {
+  id: number
+  png: Uint8Array
+  /** Pixel size (device pixels, so 2× the page size on Retina). */
+  width: number
+  height: number
+}
+
 /** API exposed to the browser UI renderer via the preload script. */
 export interface BrowserApi {
   tabs: {
@@ -52,6 +63,17 @@ export interface BrowserApi {
     /** Starts a new conversation. */
     reset(): Promise<void>
   }
+  capture: {
+    /** Pops up the native capture menu at (x, y); resolves null if dismissed. */
+    showMenu(x: number, y: number): Promise<CapturePreview | null>
+    /** Opens a save dialog for the capture; resolves with the saved path, or null if cancelled. */
+    save(id: number): Promise<string | null>
+    copy(id: number): Promise<void>
+    /** Drops the in-memory capture once the preview closes. */
+    discard(id: number): Promise<void>
+    /** Shows a saved capture in Finder / Explorer. */
+    reveal(path: string): Promise<void>
+  }
 }
 
 export const IPC = {
@@ -68,5 +90,10 @@ export const IPC = {
   aiPageContext: 'ai:page-context',
   aiAsk: 'ai:ask',
   aiDelta: 'ai:delta',
-  aiReset: 'ai:reset'
+  aiReset: 'ai:reset',
+  captureMenu: 'capture:menu',
+  captureSave: 'capture:save',
+  captureCopy: 'capture:copy',
+  captureDiscard: 'capture:discard',
+  captureReveal: 'capture:reveal'
 } as const

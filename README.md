@@ -63,6 +63,7 @@ src/
 │   ├── tabs.ts              # TabManager: 탭마다 WebContentsView 하나
 │   ├── url.ts               # 주소창 입력 → URL / 검색어 판별
 │   ├── settings.ts          # 사용자 설정 (앱 데이터 폴더 + 환경변수)
+│   ├── capture.ts           # 페이지 캡처 (보이는 영역 / 전체 페이지 → PNG + 클립보드)
 │   └── ai/
 │       ├── provider.ts      # AiProvider 인터페이스
 │       ├── claudeCli.ts     # Claude Code CLI (stream-json) provider

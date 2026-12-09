@@ -29,6 +29,13 @@ const api: BrowserApi = {
       return () => ipcRenderer.removeListener(IPC.aiDelta, handler)
     },
     reset: () => ipcRenderer.invoke(IPC.aiReset)
+  },
+  capture: {
+    showMenu: (x, y) => ipcRenderer.invoke(IPC.captureMenu, x, y),
+    save: (id) => ipcRenderer.invoke(IPC.captureSave, id),
+    copy: (id) => ipcRenderer.invoke(IPC.captureCopy, id),
+    discard: (id) => ipcRenderer.invoke(IPC.captureDiscard, id),
+    reveal: (path) => ipcRenderer.invoke(IPC.captureReveal, path)
   }
 }
 

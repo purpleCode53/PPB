@@ -1,16 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
-import type { TabInfo } from '@shared/types'
+import type { CapturePreview, TabInfo } from '@shared/types'
 
 interface Props {
   tab: TabInfo | null
   sidebarOpen: boolean
   onToggleSidebar: () => void
+  onCaptured: (preview: CapturePreview) => void
 }
 
-export function Toolbar({ tab, sidebarOpen, onToggleSidebar }: Props): React.JSX.Element {
+export function Toolbar({ tab, sidebarOpen, onToggleSidebar, onCaptured }: Props): React.JSX.Element {
   const api = window.browser.tabs
   const [input, setInput] = useState('')
   const [editing, setEditing] = useState(false)
+  const [captureError, setCaptureError] = useState<string | null>(null)
+  const hideTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(hideTimer.current), [])
+
+  const openCaptureMenu = async (button: HTMLElement): Promise<void> => {
+    const r = button.getBoundingClientRect()
+    window.clearTimeout(hideTimer.current)
+    setCaptureError(null)
+    try {
+      const preview = await window.browser.capture.showMenu(r.left, r.bottom + 4)
+      if (preview) onCaptured(preview)
+    } catch (err) {
+      setCaptureError(err instanceof Error ? err.message : String(err))
+      hideTimer.current = window.setTimeout(() => setCaptureError(null), 6000)
+    }
+  }
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Follow the page URL unless the user is typing.
@@ -55,6 +72,10 @@ export function Toolbar({ tab, sidebarOpen, onToggleSidebar }: Props): React.JSX
           spellCheck={false}
         />
       </form>
+      {captureError && <span className="capture-status error">캡처 실패: {captureError}</span>}
+      <button disabled={!tab} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">
+        ⧉
+      </button>
       <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label="AI 패널">
         AI
       </button>

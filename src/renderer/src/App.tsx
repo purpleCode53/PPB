@@ -1,13 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { TabsState } from '@shared/types'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CapturePreview as Preview, TabsState } from '@shared/types'
 import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
 import { AiSidebar } from './components/AiSidebar'
+import { CapturePreview } from './components/CapturePreview'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [preview, setPreview] = useState<Preview | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const previewOpen = preview !== null
 
   useEffect(() => {
     void window.browser.tabs.getState().then(setState)
@@ -19,6 +22,11 @@ export function App(): React.JSX.Element {
     const el = contentRef.current
     if (!el) return
     const report = (): void => {
+      // The native page view is drawn above all HTML; shrink it away while the preview is up.
+      if (previewOpen) {
+        window.browser.layout.setContentBounds({ x: 0, y: 0, width: 0, height: 0 })
+        return
+      }
       const r = el.getBoundingClientRect()
       window.browser.layout.setContentBounds({
         x: Math.round(r.x),
@@ -35,6 +43,13 @@ export function App(): React.JSX.Element {
       observer.disconnect()
       window.removeEventListener('resize', report)
     }
+  }, [previewOpen])
+
+  const closePreview = useCallback(() => {
+    setPreview((current) => {
+      if (current) void window.browser.capture.discard(current.id)
+      return null
+    })
   }, [])
 
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
@@ -42,11 +57,17 @@ export function App(): React.JSX.Element {
   return (
     <div className="app">
       <TabBar state={state} />
-      <Toolbar tab={active} sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((v) => !v)} />
+      <Toolbar
+        tab={active}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onCaptured={setPreview}
+      />
       <div className="main">
         <div className="content" ref={contentRef} />
         {sidebarOpen && <AiSidebar tab={active} />}
       </div>
+      {preview && <CapturePreview key={preview.id} preview={preview} onClose={closePreview} />}
     </div>
   )
 }
