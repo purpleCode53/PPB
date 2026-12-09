@@ -97,10 +97,38 @@ export interface AskOptions {
  * transcript rows): answer text, reasoning, and browser tool calls with their results.
  */
 export type AiEvent =
+  | { type: 'usage'; usage: AiUsage }
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'tool-start'; id: string; name: string; input?: unknown }
   | { type: 'tool-end'; id: string; ok: boolean; output?: string }
+
+/** A plan usage window the CLI reports (e.g. Claude's 5-hour and weekly limits). */
+export interface AiUsageLimit {
+  /** Stable key: `five_hour`, `seven_day`, `primary`, ... */
+  id: string
+  /** Short label for the status bar, e.g. `5시간`, `주간`. */
+  label: string
+  usedPercent: number
+  /** Unix seconds. */
+  resetsAt?: number
+}
+
+/**
+ * Token usage of one agent's conversation, as its CLI reports it (shown at the bottom of the
+ * panel, like Orca). Each event carries the fields it knows; the panel merges them.
+ */
+export interface AiUsage {
+  /** Tokens the model handled on its latest call: how full the context is. */
+  contextTokens?: number
+  contextWindow?: number
+  /** Totals for this conversation (input includes cached tokens). */
+  inputTokens?: number
+  outputTokens?: number
+  /** API list-price equivalent, reported by Claude. Not what a subscription is billed. */
+  costUsd?: number
+  limits?: AiUsageLimit[]
+}
 
 /** How an answer ended. Errors reject the ask instead. */
 export interface AskResult {

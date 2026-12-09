@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult, type BrowserMcpFactory } from './provider'
+import type { AiUsageLimit } from '@shared/types'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import { BLOCKED_PLAYWRIGHT_TOOLS } from '../automation/playwrightMcp'
@@ -37,6 +38,10 @@ export class ClaudeCliProvider implements AiProvider {
   private readonly turns = new TurnBuilder()
   private stderrTail = ''
   private nextControlId = 1
+  /** The conversation's token totals; the CLI reports each turn separately. */
+  private totals = { input: 0, output: 0 }
+  /** The model the CLI runs (from its `init` line), to pick its context window from `modelUsage`. */
+  private model: string | null = null
 
   constructor(private readonly options: CliAgentOptions) {}
 
@@ -72,6 +77,11 @@ export class ClaudeCliProvider implements AiProvider {
   reset(): void {
     this.kill()
     this.turns.forget()
+  }
+
+  /** A new process means a new conversation: start the totals over. */
+  private forgetUsage(): void {
+    this.totals = { input: 0, output: 0 }
   }
 
   dispose(): void {
@@ -121,6 +131,7 @@ export class ClaudeCliProvider implements AiProvider {
     const proc = spawn(bin, args, { cwd: this.options.workDir, env: cliEnv(bin), stdio: ['pipe', 'pipe', 'pipe'] })
     this.proc = proc
     this.stderrTail = ''
+    this.forgetUsage()
 
     createInterface({ input: proc.stdout }).on('line', (line) => this.handleLine(line))
     proc.stderr.on('data', (chunk: Buffer) => {
@@ -143,17 +154,26 @@ export class ClaudeCliProvider implements AiProvider {
       is_error?: boolean
       result?: string
       errors?: string[]
+      model?: string
+      usage?: any
+      modelUsage?: Record<string, { contextWindow?: number }>
+      total_cost_usd?: number
+      rate_limit_info?: any
     }
     try {
       msg = JSON.parse(line)
     } catch {
       return
     }
+    if (msg.type === 'system' && msg.subtype === 'init' && msg.model) this.model = msg.model
     const pending = this.pending
     if (!pending) return
     const emit = pending.onEvent
 
-    if (msg.type === 'stream_event') {
+    if (msg.type === 'rate_limit_event') {
+      const limits = claudeLimits(msg.rate_limit_info)
+      if (limits.length) emit({ type: 'usage', usage: { limits } })
+    } else if (msg.type === 'stream_event') {
       const delta = msg.event?.type === 'content_block_delta' ? msg.event.delta : null
       if (delta?.type === 'text_delta') emit({ type: 'text', text: String(delta.text ?? '') })
       else if (delta?.type === 'thinking_delta') emit({ type: 'thinking', text: String(delta.thinking ?? '') })
@@ -171,12 +191,45 @@ export class ClaudeCliProvider implements AiProvider {
         }
       }
     } else if (msg.type === 'result') {
+      this.emitUsage(msg, emit)
       this.pending = null
       if (pending.stopped) pending.resolve({ stopped: true })
       else if (msg.is_error || msg.subtype !== 'success') {
         pending.reject(new Error(msg.result || msg.errors?.join('\n') || `Claude CLI 오류 (${msg.subtype})`))
       } else pending.resolve({ stopped: false })
     }
+  }
+
+  /** Folds a turn's `result` usage into the conversation totals and reports them. */
+  private emitUsage(
+    msg: { usage?: any; modelUsage?: Record<string, { contextWindow?: number }>; total_cost_usd?: number },
+    emit: (event: AiEvent) => void
+  ): void {
+    const u = msg.usage
+    if (!u || typeof u !== 'object') return
+    const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+    const input = (x: any): number => n(x?.input_tokens) + n(x?.cache_creation_input_tokens) + n(x?.cache_read_input_tokens)
+    this.totals.input += input(u)
+    this.totals.output += n(u.output_tokens)
+    // The last API call of the turn holds the whole conversation so far.
+    const iterations = Array.isArray(u.iterations) ? u.iterations : []
+    const last = iterations[iterations.length - 1] ?? u
+    const windows = Object.entries(msg.modelUsage ?? {})
+    const contextWindow =
+      (this.model && msg.modelUsage?.[this.model]?.contextWindow) ||
+      Math.max(0, ...windows.map(([, m]) => n(m.contextWindow))) ||
+      undefined
+    emit({
+      type: 'usage',
+      usage: {
+        contextTokens: input(last) + n(last.output_tokens),
+        contextWindow,
+        inputTokens: this.totals.input,
+        outputTokens: this.totals.output,
+        // Reported for the whole process, i.e. this conversation.
+        costUsd: typeof msg.total_cost_usd === 'number' ? msg.total_cost_usd : undefined
+      }
+    })
   }
 
   private onExit(proc: ChildProcessWithoutNullStreams, reason: string): void {
@@ -202,4 +255,23 @@ export class ClaudeCliProvider implements AiProvider {
       proc.kill()
     }
   }
+}
+
+const CLAUDE_LIMIT_LABELS: Record<string, string> = { five_hour: '5시간', seven_day: '주간' }
+
+/** `rate_limit_event.rate_limit_info.unifiedWindows` → limits (utilization is 0..1). */
+function claudeLimits(info: any): AiUsageLimit[] {
+  const windows = info?.unifiedWindows
+  if (!windows || typeof windows !== 'object') return []
+  const limits: AiUsageLimit[] = []
+  for (const [id, w] of Object.entries<any>(windows)) {
+    if (typeof w?.utilization !== 'number') continue
+    limits.push({
+      id,
+      label: CLAUDE_LIMIT_LABELS[id] ?? id.replace(/_/g, ' '),
+      usedPercent: Math.round(w.utilization * 100),
+      resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt : undefined
+    })
+  }
+  return limits
 }
