@@ -6,6 +6,7 @@ import { AiSidebar } from './components/AiSidebar'
 import { CapturePreview } from './components/CapturePreview'
 import { LoadErrorView } from './components/LoadErrorView'
 import { FindBar } from './components/FindBar'
+import { TabOverview } from './components/TabOverview'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
@@ -15,6 +16,7 @@ export function App(): React.JSX.Element {
   const [findOpen, setFindOpen] = useState(false)
   const [findFocus, setFindFocus] = useState(0)
   const [findStep, setFindStep] = useState({ token: 0, forward: true })
+  const [overviewOpen, setOverviewOpen] = useState(false)
   const previewOpen = preview !== null
 
   useEffect(() => {
@@ -26,10 +28,11 @@ export function App(): React.JSX.Element {
   const findOpenRef = useRef(findOpen)
   findOpenRef.current = findOpen
 
-  // Cmd+F / Cmd+G / Cmd+Shift+G from the app menu. (Cmd+L is handled by the toolbar.)
+  // Cmd+F / Cmd+G / Cmd+Shift+G and Cmd+Shift+\ from the app menu. (Cmd+L is handled by the toolbar.)
   useEffect(
     () =>
       window.browser.onCommand((command) => {
+        if (command === 'tab-overview') return setOverviewOpen((open) => !open)
         if (command !== 'find' && command !== 'find-next' && command !== 'find-previous') return
         // Opening the bar already searches for the last query, so only step when it was open.
         if (command !== 'find' && findOpenRef.current) {
@@ -54,7 +57,7 @@ export function App(): React.JSX.Element {
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const loadError = active?.loadError ?? null
   // The native page view is drawn above all HTML; shrink it away while HTML must show there.
-  const hidePage = previewOpen || loadError !== null
+  const hidePage = previewOpen || overviewOpen || loadError !== null
 
   // The page itself is a native WebContentsView; keep it aligned with the empty content area.
   useLayoutEffect(() => {
@@ -98,6 +101,8 @@ export function App(): React.JSX.Element {
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onCaptured={setPreview}
+        overviewOpen={overviewOpen}
+        onToggleOverview={() => setOverviewOpen((open) => !open)}
       />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       <div className="main">
@@ -114,6 +119,7 @@ export function App(): React.JSX.Element {
         <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
           <AiSidebar tab={active} />
         </div>
+        {overviewOpen && <TabOverview state={state} onClose={() => setOverviewOpen(false)} />}
       </div>
       {preview && <CapturePreview key={preview.id} preview={preview} onClose={closePreview} />}
     </div>

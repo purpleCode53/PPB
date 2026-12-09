@@ -81,6 +81,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabsForward, (_e, id: number) => tabs?.forward(id))
   ipcMain.handle(IPC.tabsReload, (_e, id: number) => tabs?.reload(id))
   ipcMain.handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
+  ipcMain.handle(IPC.tabsThumbnails, () => tabs?.thumbnails() ?? [])
   ipcMain.on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
   ipcMain.handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
   ipcMain.handle(IPC.aiAgents, () => listAgents())
