@@ -20,7 +20,7 @@ function createWindow(): void {
     minWidth: 640,
     minHeight: 400,
     show: false,
-    backgroundColor: '#1e1f22',
+    backgroundColor: '#eef0f3',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {

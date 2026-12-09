@@ -1,12 +1,19 @@
 :root {
-  --bg: #1e1f22;
-  --bg-elev: #2b2d31;
-  --bg-hover: #35373c;
-  --border: #3a3c42;
-  --text: #e6e6e8;
-  --text-dim: #9a9ca3;
-  --accent: #7c6cf2;
-  color-scheme: dark;
+  /* Light theme: a soft gray tab strip, white surfaces, one violet accent. */
+  --bg-chrome: #eef0f3;
+  --bg: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-subtle: #f3f4f6;
+  --bg-hover: #e7e9ed;
+  --border: #e2e4e8;
+  --text: #1f2328;
+  --text-dim: #6b7280;
+  --accent: #6a5af9;
+  --accent-soft: rgba(106, 90, 249, 0.14);
+  --danger: #c4362c;
+  --danger-soft: #fdecea;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  color-scheme: light;
 }
 
 * {
@@ -19,7 +26,7 @@ body,
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--bg-chrome);
   color: var(--text);
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
@@ -68,12 +75,13 @@ button {
 }
 
 .tab:hover {
-  background: var(--bg-hover);
+  background: rgba(16, 24, 40, 0.05);
 }
 
 .tab.active {
   background: var(--bg-elev);
   color: var(--text);
+  box-shadow: 0 -1px 3px rgba(16, 24, 40, 0.06);
 }
 
 .tab-icon {
@@ -161,14 +169,21 @@ button {
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: 15px;
-  background: var(--bg);
+  background: var(--bg-subtle);
   color: var(--text);
   font: inherit;
   outline: none;
+  transition: background 120ms, border-color 120ms, box-shadow 120ms;
+}
+
+.address input:hover {
+  background: var(--bg-hover);
 }
 
 .address input:focus {
+  background: var(--bg);
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .main {
@@ -271,7 +286,7 @@ button {
 }
 
 .msg.assistant {
-  background: var(--bg-hover);
+  background: var(--bg-subtle);
 }
 
 .composer {
@@ -293,6 +308,7 @@ button {
 
 .composer textarea:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .sidebar-new {
@@ -309,8 +325,8 @@ button {
 }
 
 .msg.error {
-  background: rgba(230, 80, 80, 0.15);
-  color: #f0a0a0;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .capture-status {
@@ -323,7 +339,7 @@ button {
 
 .capture-status.error,
 .capture-message.error {
-  color: #f0a0a0;
+  color: var(--danger);
 }
 
 /* Capture preview: the tab's native view is hidden meanwhile, so this can cover the window. */
@@ -335,7 +351,7 @@ button {
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(16, 24, 40, 0.4);
 }
 
 .capture-dialog {
@@ -346,7 +362,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elev);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 48px rgba(16, 24, 40, 0.18);
   overflow: hidden;
 }
 
@@ -380,7 +396,7 @@ button {
   min-height: 0;
   overflow: auto;
   padding: 16px;
-  background: var(--bg);
+  background: var(--bg-subtle);
   text-align: center;
 }
 
@@ -406,16 +422,18 @@ button {
   height: 30px;
   padding: 0 14px;
   border-radius: 6px;
-  background: var(--bg-hover);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
 }
 
 .capture-dialog footer > button.primary {
   background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
 }
 
 .capture-dialog button:hover:not(:disabled) {
-  filter: brightness(1.15);
+  filter: brightness(0.95);
 }
 
 .capture-dialog button:disabled {
