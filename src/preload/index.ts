@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type BrowserApi, type TabsState } from '@shared/types'
+import { IPC, type AiEvent, type BrowserApi, type TabsState } from '@shared/types'
 
 const api: BrowserApi = {
   tabs: {
@@ -24,11 +24,12 @@ const api: BrowserApi = {
     getPageContext: () => ipcRenderer.invoke(IPC.aiPageContext),
     agents: () => ipcRenderer.invoke(IPC.aiAgents),
     ask: (question, options) => ipcRenderer.invoke(IPC.aiAsk, question, options),
-    onDelta: (listener) => {
-      const handler = (_e: Electron.IpcRendererEvent, text: string): void => listener(text)
-      ipcRenderer.on(IPC.aiDelta, handler)
-      return () => ipcRenderer.removeListener(IPC.aiDelta, handler)
+    onEvent: (listener) => {
+      const handler = (_e: Electron.IpcRendererEvent, event: AiEvent): void => listener(event)
+      ipcRenderer.on(IPC.aiEvent, handler)
+      return () => ipcRenderer.removeListener(IPC.aiEvent, handler)
     },
+    stop: () => ipcRenderer.invoke(IPC.aiStop),
     reset: () => ipcRenderer.invoke(IPC.aiReset)
   },
   capture: {

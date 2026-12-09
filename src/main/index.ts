@@ -71,15 +71,17 @@ function registerIpc(): void {
       if (!automation) throw new Error('브라우저 창이 없습니다.')
       return automation.browserMcp()
     })
-    const page = (await tabs?.getActivePageContext()) ?? null
+    const page = options.includePage === false ? null : ((await tabs?.getActivePageContext()) ?? null)
     return ai.ask({
       question,
-      mode: options.mode ?? 'chat',
       agent: options.agent,
       page,
-      onDelta: (text) => e.sender.send(IPC.aiDelta, text)
+      onEvent: (event) => {
+        if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
+      }
     })
   })
+  ipcMain.handle(IPC.aiStop, () => ai?.stop())
   ipcMain.handle(IPC.aiReset, () => ai?.reset())
   ipcMain.handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
   ipcMain.handle(IPC.captureSave, (e, id: number) =>

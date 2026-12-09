@@ -1,22 +1,26 @@
-import type { AiAgentId, AiMode, PageContext } from '@shared/types'
+import type { AiAgentId, AiEvent, AskResult, PageContext } from '@shared/types'
 import type { McpStdioServer } from '../automation/playwrightMcp'
 
-export type { AiAgentId, AiMode } from '@shared/types'
+export type { AiAgentId, AiEvent, AskResult } from '@shared/types'
 
 export interface AskRequest {
   question: string
   /** Which CLI answers. Providers for a single agent ignore it. */
   agent?: AiAgentId
-  /** `chat` answers from page text; `agent` may drive the browser's tabs (testing, automation). */
-  mode: AiMode
+  /** The active tab, or null when there is none or the user left it out. */
   page: PageContext | null
-  /** Called with each chunk of answer text as it streams in. */
-  onDelta: (text: string) => void
+  /** Everything the agent does while answering: text, reasoning, tool calls. */
+  onEvent: (event: AiEvent) => void
 }
 
-/** A backend that answers questions about the current page. One instance holds one conversation. */
+/**
+ * A backend agent. One instance holds one conversation, in which the agent can both answer from
+ * the page and operate the browser's tabs (Playwright MCP), as the request calls for.
+ */
 export interface AiProvider {
-  ask(request: AskRequest): Promise<string>
+  ask(request: AskRequest): Promise<AskResult>
+  /** Stops the answer in progress (the ask resolves with `stopped`); the conversation continues. */
+  stop(agent?: AiAgentId): void
   /** Forget the conversation; the next ask starts fresh. */
   reset(): void
   dispose(): void
@@ -24,3 +28,32 @@ export interface AiProvider {
 
 /** Starts (if needed) the CDP bridge and returns the Playwright MCP server attached to PPB's tabs. */
 export type BrowserMcpFactory = () => Promise<McpStdioServer>
+
+export const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'
+
+/** Tool names as the UI shows them: `mcp__browser__browser_click` → `browser_click`. */
+export function toolName(name: string): string {
+  return name.replace(/^mcp__browser__/, '')
+}
+
+const MAX_TOOL_OUTPUT = 4000
+
+/** The text parts of an MCP tool result (`[{type:'text', text}, …]` or a string), trimmed for display. */
+export function toolOutput(content: unknown): string | undefined {
+  let text: string
+  if (typeof content === 'string') text = content
+  else if (Array.isArray(content)) {
+    text = content
+      .map((c) => {
+        if (!c || typeof c !== 'object') return ''
+        const part = c as { type?: string; text?: unknown }
+        if (part.type === 'text') return String(part.text ?? '')
+        return part.type === 'image' ? '[image]' : ''
+      })
+      .filter(Boolean)
+      .join('\n')
+  } else return undefined
+  text = text.trim()
+  if (!text) return undefined
+  return text.length > MAX_TOOL_OUTPUT ? text.slice(0, MAX_TOOL_OUTPUT) + '\n…' : text
+}

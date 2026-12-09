@@ -5,9 +5,9 @@ import { loadSettings, type CliAgentSettings } from '../settings'
 import { ClaudeCliProvider, type CliAgentOptions } from './claudeCli'
 import { CodexCliProvider } from './codexCli'
 import { findCli } from './findCli'
-import type { AiProvider, AskRequest, BrowserMcpFactory } from './provider'
+import type { AiProvider, AskRequest, AskResult, BrowserMcpFactory } from './provider'
 
-export type { AiAgentId, AiMode, AiProvider, BrowserMcpFactory } from './provider'
+export type { AiAgentId, AiProvider, BrowserMcpFactory } from './provider'
 
 /**
  * CLI agents PPB can drive, one entry each (the same shape as Orca's agent specs): which binary,
@@ -50,7 +50,10 @@ export function listAgents(): AiAgentsState {
     available: findCli(spec.binary, spec.settings(ai).path) !== null,
     setupHint: spec.setupHint
   }))
-  return { agents, defaultAgent: ai.defaultAgent }
+  // Start on an installed agent when the configured default isn't installed.
+  const preferred = agents.find((a) => a.id === ai.defaultAgent)
+  const defaultAgent = preferred?.available ? preferred.id : (agents.find((a) => a.available)?.id ?? ai.defaultAgent)
+  return { agents, defaultAgent }
 }
 
 /**
@@ -62,7 +65,7 @@ class AgentHub implements AiProvider {
 
   constructor(private readonly browserMcp: BrowserMcpFactory) {}
 
-  ask(request: AskRequest): Promise<string> {
+  ask(request: AskRequest): Promise<AskResult> {
     const settings = loadSettings().ai
     const id = request.agent ?? settings.defaultAgent
     let provider = this.providers.get(id)
@@ -80,6 +83,10 @@ class AgentHub implements AiProvider {
       this.providers.set(id, provider)
     }
     return provider.ask(request)
+  }
+
+  stop(agent?: AiAgentId): void {
+    for (const [id, p] of this.providers) if (!agent || id === agent) p.stop()
   }
 
   reset(): void {

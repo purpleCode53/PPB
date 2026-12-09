@@ -2,13 +2,12 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
-import type { AiMode, AiProvider, AskRequest } from './provider'
+import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult } from './provider'
 import type { CliAgentOptions } from './claudeCli'
 import { cliEnv, findCli } from './findCli'
-import { systemPrompt, toolStep, TurnBuilder } from './prompts'
+import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import type { McpStdioServer } from '../automation/playwrightMcp'
 
-const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'
 const REQUEST_TIMEOUT_MS = 60_000
 
 interface RpcMessage {
@@ -21,11 +20,12 @@ interface RpcMessage {
 
 interface Pending {
   threadId: string
-  resolve: (text: string) => void
+  /** Known once turn/start answers; needed to interrupt the turn. */
+  turnId?: string
+  resolve: (result: AskResult) => void
   reject: (err: Error) => void
-  onDelta: (text: string) => void
-  /** Everything streamed so far, including agent tool steps. */
-  transcript: string
+  onEvent: (event: AiEvent) => void
+  stopped: boolean
   /** Last non-retryable error the server reported for this turn. */
   error?: string
 }
@@ -62,7 +62,7 @@ function mcpConfig(server: McpStdioServer): string[] {
     `${prefix}.startup_timeout_sec=${toml(60)}`,
     `${prefix}.tool_timeout_sec=${toml(120)}`,
     // With approvalPolicy "never", tools that would need approval are rejected outright;
-    // the browser tools are the point of agent mode, so pre-approve this server (only).
+    // pre-approve PPB's own browser server (only).
     `${prefix}.default_tools_approval_mode=${toml('approve')}`
   ]
 }
@@ -70,11 +70,10 @@ function mcpConfig(server: McpStdioServer): string[] {
 /**
  * Talks to the user's own Codex CLI through `codex app-server` (JSON-RPC over stdio, the same
  * interface Codex's IDE integrations use), so it runs on the user's ChatGPT/OpenAI login.
- * One app-server process per mode; one ephemeral thread per conversation.
+ * One app-server process and one ephemeral thread per conversation.
  */
 export class CodexCliProvider implements AiProvider {
   private proc: ChildProcessWithoutNullStreams | null = null
-  private procMode: AiMode = 'chat'
   private starting: Promise<string> | null = null
   private threadId: string | null = null
   private nextId = 1
@@ -85,19 +84,39 @@ export class CodexCliProvider implements AiProvider {
 
   constructor(private readonly options: CliAgentOptions) {}
 
-  async ask({ question, mode, page, onDelta }: AskRequest): Promise<string> {
+  async ask({ question, page, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
-    if (this.proc && this.procMode !== mode) this.reset()
-    const threadId = await this.ensureThread(mode)
+    const threadId = await this.ensureThread()
     if (this.pending) throw new Error(BUSY)
-    const text = this.turns.build(question, mode, page)
-    return new Promise<string>((resolve, reject) => {
-      this.pending = { threadId, resolve, reject, onDelta, transcript: '' }
-      this.request('turn/start', { threadId, input: [{ type: 'text', text }] }).catch((err: Error) => {
-        if (this.pending?.threadId !== threadId) return
-        this.pending = null
-        reject(err)
-      })
+    const text = this.turns.build(question, page)
+    return new Promise<AskResult>((resolve, reject) => {
+      const pending: Pending = { threadId, resolve, reject, onEvent, stopped: false }
+      this.pending = pending
+      this.request('turn/start', { threadId, input: [{ type: 'text', text }] }).then(
+        (result) => {
+          pending.turnId = result?.turn?.id
+          if (pending.stopped && this.pending === pending) this.interrupt(pending)
+        },
+        (err: Error) => {
+          if (this.pending !== pending) return
+          this.pending = null
+          reject(err)
+        }
+      )
+    })
+  }
+
+  stop(): void {
+    const pending = this.pending
+    if (!pending || pending.stopped) return
+    pending.stopped = true
+    // Without a turn id yet, turn/start's answer sends the interrupt.
+    if (pending.turnId) this.interrupt(pending)
+  }
+
+  private interrupt(pending: Pending): void {
+    this.request('turn/interrupt', { threadId: pending.threadId, turnId: pending.turnId }).catch(() => {
+      // The turn may have just finished; turn/completed settles the ask either way.
     })
   }
 
@@ -112,9 +131,9 @@ export class CodexCliProvider implements AiProvider {
 
   // ---- process / thread lifecycle ----
 
-  private ensureThread(mode: AiMode): Promise<string> {
+  private ensureThread(): Promise<string> {
     if (this.threadId) return Promise.resolve(this.threadId)
-    this.starting ??= this.start(mode)
+    this.starting ??= this.start()
       .catch((err: Error) => {
         // Don't leave a half-started app-server behind; the next ask starts clean.
         this.kill(err.message)
@@ -126,7 +145,7 @@ export class CodexCliProvider implements AiProvider {
     return this.starting
   }
 
-  private async start(mode: AiMode): Promise<string> {
+  private async start(): Promise<string> {
     const bin = findCli('codex', this.options.path)
     if (!bin) {
       throw new Error(
@@ -134,15 +153,13 @@ export class CodexCliProvider implements AiProvider {
           '설치 위치가 특별하다면 PPB_CODEX_PATH 환경변수나 설정 파일의 ai.codex.path로 지정할 수 있습니다.'
       )
     }
-    const config = baseConfig()
-    // The only extra tools: Playwright MCP attached to PPB's own tabs (unsafe tools filtered out).
-    if (mode === 'agent') config.push(...mcpConfig(await this.options.browserMcp()))
+    // The only tools: Playwright MCP attached to PPB's own tabs (unsafe tools filtered out).
+    const config = [...baseConfig(), ...mcpConfig(await this.options.browserMcp())]
     const args = [...config.flatMap((c) => ['-c', c]), 'app-server']
 
     mkdirSync(this.options.workDir, { recursive: true })
     const proc = spawn(bin, args, { cwd: this.options.workDir, env: cliEnv(bin), stdio: ['pipe', 'pipe', 'pipe'] })
     this.proc = proc
-    this.procMode = mode
     this.stderrTail = ''
 
     createInterface({ input: proc.stdout }).on('line', (line) => this.handleLine(line))
@@ -164,7 +181,7 @@ export class CodexCliProvider implements AiProvider {
       sandbox: 'read-only',
       // Like Claude's --no-session-persistence: browsing chats stay out of ~/.codex history.
       ephemeral: true,
-      developerInstructions: systemPrompt(mode),
+      developerInstructions: SYSTEM_PROMPT,
       ...(this.options.model ? { model: this.options.model } : {})
     })
     const threadId = result?.thread?.id
@@ -255,9 +272,9 @@ export class CodexCliProvider implements AiProvider {
     const respond = (result: unknown): void => this.send({ id, result })
     switch (method) {
       case 'mcpServer/elicitation/request': {
-        // Tool-call confirmations: allow PPB's own browser server in agent mode, nothing else.
+        // Tool-call confirmations: allow PPB's own browser server, nothing else.
         const server = params?.serverName ?? params?.server_name ?? params?.server
-        const ok = this.procMode === 'agent' && (server === undefined || server === 'browser')
+        const ok = server === undefined || server === 'browser'
         respond(ok ? { action: 'accept', content: null, _meta: null } : { action: 'decline', content: null, _meta: null })
         return
       }
@@ -277,19 +294,32 @@ export class CodexCliProvider implements AiProvider {
   private handleNotification(method: string, params: any): void {
     const pending = this.pending
     if (!pending || (params.threadId && params.threadId !== pending.threadId)) return
-    const emit = (text: string): void => {
-      pending.transcript += text
-      pending.onDelta(text)
-    }
+    const emit = pending.onEvent
 
     switch (method) {
       case 'item/agentMessage/delta':
-        if (typeof params.delta === 'string') emit(params.delta)
+        if (typeof params.delta === 'string') emit({ type: 'text', text: params.delta })
+        return
+      case 'item/reasoning/summaryTextDelta':
+        if (typeof params.delta === 'string') emit({ type: 'thinking', text: params.delta })
+        return
+      case 'item/reasoning/summaryPartAdded':
+        emit({ type: 'thinking', text: '\n\n' })
         return
       case 'item/started': {
         const item = params.item ?? {}
-        if (item.type === 'mcpToolCall') emit(toolStep(pending.transcript, String(item.tool ?? 'tool')))
-        else if (item.type === 'agentMessage' && pending.transcript && !pending.transcript.endsWith('\n')) emit('\n')
+        if (item.type === 'mcpToolCall') {
+          emit({ type: 'tool-start', id: String(item.id), name: toolName(String(item.tool ?? 'tool')), input: item.arguments })
+        }
+        return
+      }
+      case 'item/completed': {
+        const item = params.item ?? {}
+        // Separate consecutive messages of one turn into paragraphs.
+        if (item.type === 'agentMessage') emit({ type: 'text', text: '\n\n' })
+        if (item.type !== 'mcpToolCall') return
+        const ok = item.status === 'completed' && !item.error && !item.result?.isError
+        emit({ type: 'tool-end', id: String(item.id), ok, output: item.error?.message ?? toolOutput(item.result?.content) })
         return
       }
       case 'error':
@@ -298,9 +328,9 @@ export class CodexCliProvider implements AiProvider {
       case 'turn/completed': {
         const turn = params.turn ?? {}
         this.pending = null
-        if (turn.status === 'completed') {
-          pending.resolve(pending.transcript.trim())
-        } else {
+        if (turn.status === 'completed') pending.resolve({ stopped: false })
+        else if (pending.stopped || turn.status === 'interrupted') pending.resolve({ stopped: true })
+        else {
           const reason = turn.error?.message ?? pending.error ?? `Codex 응답이 중단되었습니다 (${turn.status ?? 'unknown'})`
           pending.reject(new Error(reason))
         }

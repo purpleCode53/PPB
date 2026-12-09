@@ -15,6 +15,7 @@ function isNewTabUrl(url: string): boolean {
 }
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
 const MAX_PAGE_TEXT = 50_000
+const MAX_SELECTION = 10_000
 
 interface Tab {
   id: number
@@ -139,12 +140,21 @@ export class TabManager extends EventEmitter<TabEvents> {
     const wc = tab.view.webContents
     if (isNewTabUrl(wc.getURL())) return null
     let text = ''
+    let selection = ''
     try {
-      text = await wc.executeJavaScript('document.body ? document.body.innerText : ""', true)
+      ;[text, selection] = await wc.executeJavaScript(
+        '[document.body ? document.body.innerText : "", String(getSelection() ?? "")]',
+        true
+      )
     } catch {
       // Pages like chrome error pages may refuse script execution.
     }
-    return { url: wc.getURL(), title: wc.getTitle(), text: String(text).slice(0, MAX_PAGE_TEXT) }
+    return {
+      url: wc.getURL(),
+      title: wc.getTitle(),
+      text: String(text).slice(0, MAX_PAGE_TEXT),
+      selection: String(selection).trim().slice(0, MAX_SELECTION) || undefined
+    }
   }
 
   /** Tab ids in tab-strip order. */

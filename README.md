@@ -34,7 +34,13 @@ npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
 ## AI 설정
 
 AI 기능은 사용자 컴퓨터에 설치된 **CLI 코딩 에이전트**를 통해 동작하며, 각 CLI의 사용자 로그인으로 인증한다 (API 키 불필요).
-AI 패널 왼쪽 위에서 에이전트를 고른다. 설치되지 않은 CLI는 `(미설치)`로 표시된다. 에이전트마다 대화가 따로 유지된다.
+AI 패널 위쪽 탭에서 에이전트를 고른다(초록 점 = 설치됨). 기본 에이전트가 설치되지 않았으면 설치된 쪽으로 시작한다. 에이전트마다 대화가 따로 유지된다.
+
+패널은 Orca의 채팅처럼 동작한다.
+- 모드 전환이 없다. 에이전트는 항상 현재 탭 내용을 받고 브라우저 도구(Playwright MCP)도 갖는다. 질문이면 페이지에서 바로 답하고, 할 일을 시키면 탭을 직접 조작한다.
+- 입력창 위 칩이 함께 보낼 탭이다. 누르면 페이지 없이 질문한다. 페이지에서 선택한 텍스트도 함께 간다.
+- 도구 호출은 `✓ 클릭 · Learn more 링크` 같은 행으로 보이고, 누르면 입력값과 결과가 펼쳐진다. 답변은 마크다운으로 표시되고 링크는 새 탭에서 열린다.
+- 답변 중에는 전송 버튼이 중단(■, Esc) 버튼이 된다. 중단해도 대화는 이어진다(Claude `interrupt` 제어 요청, Codex `turn/interrupt`).
 
 | 에이전트 | 설치 · 로그인 | PPB가 실행하는 방식 |
 |---|---|---|
@@ -73,9 +79,9 @@ CLI는 PATH, 흔한 설치 위치, 로그인 셸의 PATH 순으로 찾는다(Fin
 
 PPB에는 [Playwright MCP](https://github.com/microsoft/playwright-mcp)(`@playwright/mcp`)가 내장되어 있어 AI가 탭을 직접 조작하며 웹 페이지를 테스트할 수 있다.
 
-**내장 AI로 테스트하기**: AI 패널 상단의 **테스트** 버튼을 켜고 할 일을 적는다.
+**내장 AI로 테스트하기**: AI 패널에 할 일을 적는다. 별도 모드는 없다.
 예) "로그인 폼에 빈 값으로 제출하면 에러가 뜨는지 테스트해 줘", "이 페이지의 깨진 링크 찾아 줘".
-AI가 스냅샷·클릭·입력·탭 열기 등을 수행하고(진행 단계가 `› browser_click`처럼 표시됨) 마지막에 통과/실패 리포트를 준다.
+AI가 스냅샷·클릭·입력·탭 열기 등을 수행하고(각 단계가 도구 행으로 표시됨) 마지막에 통과/실패 리포트를 준다.
 
 **외부 도구로 PPB 조작하기** (Claude Code, Playwright 스크립트 등): 설정에서 엔드포인트 공개를 켠다.
 
@@ -104,7 +110,7 @@ const page = browser.contexts()[0].pages()[0]
   - 브라우저 수준의 `Target` 도메인(탭 목록, 새 탭, 닫기, 활성화)은 TabManager를 기반으로 직접 구현한다. PPB UI는 노출되지 않는다.
   - 페이지 수준 명령은 각 탭의 `webContents.debugger`로 전달한다(iframe·워커 하위 세션 포함).
 - Playwright MCP는 Electron에 내장된 Node(`ELECTRON_RUN_AS_NODE`)로 실행되므로 사용자 PC에 Node/npx가 필요 없다. 패키지에서는 `app.asar.unpacked`에 풀려 들어간다.
-- 테스트 모드는 Claude와 Codex 모두 지원한다. Claude는 `--mcp-config`, Codex는 `-c mcp_servers.browser.*`로 같은 MCP 서버를 받는다(Codex에서는 이 서버의 도구만 `default_tools_approval_mode="approve"`로 사전 승인).
+- 브라우저 도구는 Claude와 Codex 모두에 항상 연결된다. Claude는 `--mcp-config`, Codex는 `-c mcp_servers.browser.*`로 같은 MCP 서버를 받는다(Codex에서는 이 서버의 도구만 `default_tools_approval_mode="approve"`로 사전 승인).
 - 임의 Node 코드를 실행하는 `browser_run_code_unsafe`는 `src/main/automation/mcpFilter.ts`(stdio 프록시)가 MCP 서버 단에서 목록에서 지우고 호출을 거부한다. 개별 MCP 도구를 막는 옵션이 없는 CLI에도 똑같이 적용된다. Claude는 `--disallowedTools`로 한 번 더 막는다.
 
 ## 구조
@@ -149,5 +155,5 @@ src/
 
 1. [x] Claude Code / Codex CLI로 페이지 Q&A (스트리밍, 새 대화, 에이전트 선택)
 1. [ ] 설정 화면 (CLI 경로·모델 선택)
-2. [x] 에이전트(테스트) 모드: Playwright MCP로 페이지 조작·테스트
+2. [x] AI가 Playwright MCP로 페이지 조작·테스트 (도구 행 표시, 중단)
 3. [ ] 키보드 단축키 (Cmd+T/W/L), 히스토리·북마크

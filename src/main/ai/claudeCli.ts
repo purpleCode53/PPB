@@ -1,9 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import type { AiMode, AiProvider, AskRequest, BrowserMcpFactory } from './provider'
+import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult, type BrowserMcpFactory } from './provider'
 import { cliEnv, findCli } from './findCli'
-import { systemPrompt, toolStep, TurnBuilder } from './prompts'
+import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import { BLOCKED_PLAYWRIGHT_TOOLS } from '../automation/playwrightMcp'
 
 export interface CliAgentOptions {
@@ -12,19 +12,19 @@ export interface CliAgentOptions {
   model?: string
   /** Working directory for the CLI process; kept outside the project so nothing is written into the repo. */
   workDir: string
-  /** The MCP server that lets the agent drive the browser's tabs (agent mode). */
+  /** The MCP server that lets the agent operate the browser's tabs. */
   browserMcp: BrowserMcpFactory
 }
 
 interface Pending {
-  resolve: (text: string) => void
+  resolve: (result: AskResult) => void
   reject: (err: Error) => void
-  onDelta: (text: string) => void
-  /** Everything streamed so far, including agent tool steps. */
-  transcript: string
+  onEvent: (event: AiEvent) => void
+  stopped: boolean
 }
 
-const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'
+/** How long a stop waits for the CLI to wind the turn down before the process is killed. */
+const STOP_GRACE_MS = 4000
 
 /**
  * Talks to the user's own Claude Code CLI (`claude -p` in stream-json mode), so it runs on the
@@ -32,24 +32,41 @@ const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'
  */
 export class ClaudeCliProvider implements AiProvider {
   private proc: ChildProcessWithoutNullStreams | null = null
-  private procMode: AiMode = 'chat'
+  private starting: Promise<ChildProcessWithoutNullStreams> | null = null
   private pending: Pending | null = null
   private readonly turns = new TurnBuilder()
   private stderrTail = ''
+  private nextControlId = 1
 
   constructor(private readonly options: CliAgentOptions) {}
 
-  async ask({ question, mode, page, onDelta }: AskRequest): Promise<string> {
+  async ask({ question, page, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
-    // Each mode is its own conversation with its own tools; switching starts a fresh process.
-    if (this.proc && this.procMode !== mode) this.reset()
-    const proc = await this.ensureProcess(mode)
+    const proc = await this.ensureProcess()
     if (this.pending) throw new Error(BUSY)
-    const content = this.turns.build(question, mode, page)
-    return new Promise<string>((resolve, reject) => {
-      this.pending = { resolve, reject, onDelta, transcript: '' }
+    const content = this.turns.build(question, page)
+    return new Promise<AskResult>((resolve, reject) => {
+      this.pending = { resolve, reject, onEvent, stopped: false }
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n')
     })
+  }
+
+  stop(): void {
+    const pending = this.pending
+    const proc = this.proc
+    if (!pending || !proc || pending.stopped) return
+    pending.stopped = true
+    // The SDK control protocol: the CLI ends the turn and still sends its `result` line.
+    const request_id = `ppb-${this.nextControlId++}`
+    proc.stdin.write(JSON.stringify({ type: 'control_request', request_id, request: { subtype: 'interrupt' } }) + '\n')
+    setTimeout(() => {
+      if (this.pending !== pending) return
+      // The CLI didn't wind down; drop the process (and with it the conversation).
+      this.pending = null
+      pending.resolve({ stopped: true })
+      this.kill()
+      this.turns.forget()
+    }, STOP_GRACE_MS)
   }
 
   reset(): void {
@@ -61,8 +78,15 @@ export class ClaudeCliProvider implements AiProvider {
     this.kill()
   }
 
-  private async ensureProcess(mode: AiMode): Promise<ChildProcessWithoutNullStreams> {
-    if (this.proc) return this.proc
+  private ensureProcess(): Promise<ChildProcessWithoutNullStreams> {
+    if (this.proc) return Promise.resolve(this.proc)
+    this.starting ??= this.start().finally(() => {
+      this.starting = null
+    })
+    return this.starting
+  }
+
+  private async start(): Promise<ChildProcessWithoutNullStreams> {
     const bin = findCli('claude', this.options.path)
     if (!bin) {
       throw new Error(
@@ -70,6 +94,8 @@ export class ClaudeCliProvider implements AiProvider {
           '설치 위치가 특별하다면 PPB_CLAUDE_PATH 환경변수나 설정 파일의 ai.claude.path로 지정할 수 있습니다.'
       )
     }
+    // The only tools: Playwright MCP attached to PPB's own tabs.
+    const server = await this.options.browserMcp()
 
     const args = [
       '-p',
@@ -83,41 +109,41 @@ export class ClaudeCliProvider implements AiProvider {
       '--setting-sources', '',
       // Browsing conversations aren't written to ~/.claude session history.
       '--no-session-persistence',
-      '--system-prompt', systemPrompt(mode)
+      '--system-prompt', SYSTEM_PROMPT,
+      '--mcp-config', JSON.stringify({ mcpServers: { browser: server } }),
+      '--allowedTools', 'mcp__browser',
+      // Already hidden by mcp-filter; denied here too as a second layer.
+      '--disallowedTools', ...BLOCKED_PLAYWRIGHT_TOOLS.map((t) => `mcp__browser__${t}`)
     ]
-    if (mode === 'agent') {
-      // The only tools: Playwright MCP attached to PPB's own tabs.
-      const server = await this.options.browserMcp()
-      if (this.proc) return this.proc // another ask raced us while the bridge started
-      args.push(
-        '--mcp-config', JSON.stringify({ mcpServers: { browser: server } }),
-        '--allowedTools', 'mcp__browser',
-        // Already hidden by mcp-filter; denied here too as a second layer.
-        '--disallowedTools', ...BLOCKED_PLAYWRIGHT_TOOLS.map((t) => `mcp__browser__${t}`)
-      )
-    }
     if (this.options.model) args.push('--model', this.options.model)
 
     mkdirSync(this.options.workDir, { recursive: true })
     const proc = spawn(bin, args, { cwd: this.options.workDir, env: cliEnv(bin), stdio: ['pipe', 'pipe', 'pipe'] })
     this.proc = proc
-    this.procMode = mode
     this.stderrTail = ''
 
     createInterface({ input: proc.stdout }).on('line', (line) => this.handleLine(line))
     proc.stderr.on('data', (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-2000)
     })
-    proc.on('error', (err) => this.onExit(`Claude CLI 실행 실패: ${err.message}`))
+    proc.on('error', (err) => this.onExit(proc, `Claude CLI 실행 실패: ${err.message}`))
     proc.on('exit', (code, signal) => {
       const detail = this.stderrTail.trim()
-      this.onExit(`Claude CLI가 종료되었습니다 (code ${code ?? signal})${detail ? `: ${detail}` : ''}`)
+      this.onExit(proc, `Claude CLI가 종료되었습니다 (code ${code ?? signal})${detail ? `: ${detail}` : ''}`)
     })
     return proc
   }
 
   private handleLine(line: string): void {
-    let msg: { type?: string; subtype?: string; event?: any; is_error?: boolean; result?: string; errors?: string[] }
+    let msg: {
+      type?: string
+      subtype?: string
+      event?: any
+      message?: { content?: unknown }
+      is_error?: boolean
+      result?: string
+      errors?: string[]
+    }
     try {
       msg = JSON.parse(line)
     } catch {
@@ -125,36 +151,42 @@ export class ClaudeCliProvider implements AiProvider {
     }
     const pending = this.pending
     if (!pending) return
+    const emit = pending.onEvent
 
-    const emit = (text: string): void => {
-      pending.transcript += text
-      pending.onDelta(text)
-    }
     if (msg.type === 'stream_event') {
-      const ev = msg.event
-      if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') emit(ev.delta.text)
-      else if (ev?.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
-        emit(toolStep(pending.transcript, String(ev.content_block.name ?? '')))
-      } else if (ev?.type === 'message_start' && pending.transcript && !pending.transcript.endsWith('\n')) {
-        emit('\n')
+      const delta = msg.event?.type === 'content_block_delta' ? msg.event.delta : null
+      if (delta?.type === 'text_delta') emit({ type: 'text', text: String(delta.text ?? '') })
+      else if (delta?.type === 'thinking_delta') emit({ type: 'thinking', text: String(delta.thinking ?? '') })
+    } else if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
+      // The complete assistant message: tool calls arrive here with their full input.
+      for (const block of msg.message.content as any[]) {
+        if (block?.type === 'tool_use') {
+          emit({ type: 'tool-start', id: String(block.id), name: toolName(String(block.name ?? 'tool')), input: block.input })
+        }
+      }
+    } else if (msg.type === 'user' && Array.isArray(msg.message?.content)) {
+      for (const block of msg.message.content as any[]) {
+        if (block?.type === 'tool_result') {
+          emit({ type: 'tool-end', id: String(block.tool_use_id), ok: !block.is_error, output: toolOutput(block.content) })
+        }
       }
     } else if (msg.type === 'result') {
       this.pending = null
-      if (msg.is_error || msg.subtype !== 'success') {
+      if (pending.stopped) pending.resolve({ stopped: true })
+      else if (msg.is_error || msg.subtype !== 'success') {
         pending.reject(new Error(msg.result || msg.errors?.join('\n') || `Claude CLI 오류 (${msg.subtype})`))
-      } else {
-        // Keep the whole streamed transcript (tool steps included), not just the final message.
-        pending.resolve(pending.transcript.trim() || msg.result || '')
-      }
+      } else pending.resolve({ stopped: false })
     }
   }
 
-  private onExit(reason: string): void {
+  private onExit(proc: ChildProcessWithoutNullStreams, reason: string): void {
+    if (this.proc !== proc) return
     this.proc = null
     this.turns.forget() // the conversation is gone; resend page context next time
     const pending = this.pending
     this.pending = null
-    pending?.reject(new Error(reason))
+    if (pending?.stopped) pending.resolve({ stopped: true })
+    else pending?.reject(new Error(reason))
   }
 
   private kill(): void {
