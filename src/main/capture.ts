@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { access, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, type WebContents } from 'electron'
 import type { CaptureMode } from '@shared/types'
@@ -37,8 +37,43 @@ export async function saveCapture(win: BrowserWindow | null, capture: Capture): 
   }
   const { canceled, filePath } = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
   if (canceled || !filePath) return null
-  await writeFile(filePath, capture.png)
+  // Only a file this save created may be cleaned up; never delete one the user chose to overwrite.
+  const existed = await access(filePath).then(
+    () => true,
+    () => false
+  )
+  try {
+    await writeFile(filePath, capture.png)
+  } catch (err) {
+    // e.g. ENOSPC leaves a 0-byte PNG behind.
+    if (!existed) await unlink(filePath).catch(() => {})
+    throw new Error(saveErrorMessage(err))
+  }
   return filePath
+}
+
+/** Node's file errors ("EACCES: permission denied, open '/full/path'") as a Korean sentence, without the path. */
+function saveErrorMessage(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  switch (code) {
+    case 'EACCES':
+    case 'EPERM':
+      return '이 폴더에 저장할 권한이 없습니다. 다른 폴더를 골라 주세요.'
+    case 'EROFS':
+      return '읽기 전용 위치라 저장할 수 없습니다. 다른 폴더를 골라 주세요.'
+    case 'ENOSPC':
+    case 'EDQUOT':
+      return '저장 공간이 부족합니다.'
+    case 'ENOENT':
+    case 'ENOTDIR':
+      return '저장할 폴더를 찾을 수 없습니다.'
+    case 'EISDIR':
+      return '같은 이름의 폴더가 있어 저장할 수 없습니다.'
+    case 'ENAMETOOLONG':
+      return '파일 이름이나 경로가 너무 깁니다.'
+    default:
+      return code ? `파일을 저장하지 못했습니다. (${code})` : '파일을 저장하지 못했습니다.'
+  }
 }
 
 export async function copyCapture(capture: Capture): Promise<void> {
