@@ -147,6 +147,16 @@ export class TabManager extends EventEmitter<TabEvents> {
     return { url: wc.getURL(), title: wc.getTitle(), text: String(text).slice(0, MAX_PAGE_TEXT) }
   }
 
+  /** Closes every tab's page. Pages outlive their window otherwise (and keep playing audio, etc.). */
+  dispose(): void {
+    for (const tab of this.tabs.values()) {
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close()
+    }
+    this.tabs.clear()
+    this.order = []
+    this.activeId = null
+  }
+
   /** Tab ids in tab-strip order. */
   ids(): number[] {
     return [...this.order]

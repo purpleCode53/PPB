@@ -47,6 +47,7 @@ function createWindow(): void {
     ai = null
     automation?.stop()
     automation = null
+    tabs?.dispose()
     tabs = null
   })
 
@@ -157,7 +158,11 @@ function buildAppMenu(): void {
             accelerator: 'CmdOrCtrl+W',
             click: (_item, win) => closeTab(win as BrowserWindow | undefined)
           },
-          { label: '창 닫기', accelerator: 'CmdOrCtrl+Shift+W', role: 'close' }
+          {
+            label: '창 닫기',
+            accelerator: 'CmdOrCtrl+Shift+W',
+            click: (_item, win) => (win as BrowserWindow | undefined)?.close()
+          }
         ]
       },
       { role: 'editMenu' },
