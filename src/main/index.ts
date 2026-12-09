@@ -2,13 +2,15 @@ import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { IPC, type Bounds, type CaptureMode, type CapturePreview } from '@shared/types'
 import { TabManager } from './tabs'
-import { createAiProvider, type AiProvider } from './ai'
-import { loadDevEnv } from './settings'
+import { createAiProvider, type AiMode, type AiProvider } from './ai'
+import { Automation } from './automation'
+import { loadDevEnv, loadSettings } from './settings'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 
 loadDevEnv()
 
 let tabs: TabManager | null = null
+let automation: Automation | null = null
 let ai: AiProvider | null = null
 
 function createWindow(): void {
@@ -30,12 +32,21 @@ function createWindow(): void {
   })
 
   tabs = new TabManager(win, (state) => win.webContents.send(IPC.tabsState, state))
+  automation = new Automation(tabs)
+  if (loadSettings().automation.exposeEndpoint) {
+    void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
+  }
 
   win.once('ready-to-show', () => win.show())
   win.webContents.once('did-finish-load', () => {
     if (tabs && tabs.getState().tabs.length === 0) tabs.create()
   })
   win.on('closed', () => {
+    // The agent's MCP server was attached to this window's tabs; start over with the next window.
+    ai?.dispose()
+    ai = null
+    automation?.stop()
+    automation = null
     tabs = null
   })
 
@@ -54,10 +65,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
   ipcMain.on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
   ipcMain.handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
-  ipcMain.handle(IPC.aiAsk, async (e, question: string) => {
-    ai ??= createAiProvider()
+  ipcMain.handle(IPC.aiAsk, async (e, question: string, mode: AiMode = 'chat') => {
+    ai ??= createAiProvider(() => {
+      if (!automation) throw new Error('브라우저 창이 없습니다.')
+      return automation.browserMcp()
+    })
     const page = (await tabs?.getActivePageContext()) ?? null
-    return ai.ask({ question, page, onDelta: (text) => e.sender.send(IPC.aiDelta, text) })
+    return ai.ask({ question, mode, page, onDelta: (text) => e.sender.send(IPC.aiDelta, text) })
   })
   ipcMain.handle(IPC.aiReset, () => ai?.reset())
   ipcMain.handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
@@ -175,7 +189,10 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('will-quit', () => ai?.dispose())
+app.on('will-quit', () => {
+  ai?.dispose()
+  automation?.stop()
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

@@ -53,6 +53,43 @@ AI 기능은 사용자 컴퓨터에 설치된 **Claude Code CLI**를 통해 동�
 - 환경변수는 실행 시점에만 읽으며 빌드 결과물에 포함되지 않는다.
 - CLI는 도구·MCP·프로젝트 설정 없이(`--tools "" --strict-mcp-config --setting-sources ""`) 실행되고, 대화는 `~/.claude` 세션 기록에 저장되지 않는다(`--no-session-persistence`).
 
+## 자동 테스트 (Playwright MCP)
+
+PPB에는 [Playwright MCP](https://github.com/microsoft/playwright-mcp)(`@playwright/mcp`)가 내장되어 있어 AI가 탭을 직접 조작하며 웹 페이지를 테스트할 수 있다.
+
+**내장 AI로 테스트하기**: AI 패널 상단의 **테스트** 버튼을 켜고 할 일을 적는다.
+예) "로그인 폼에 빈 값으로 제출하면 에러가 뜨는지 테스트해 줘", "이 페이지의 깨진 링크 찾아 줘".
+AI가 스냅샷·클릭·입력·탭 열기 등을 수행하고(진행 단계가 `› browser_click`처럼 표시됨) 마지막에 통과/실패 리포트를 준다.
+
+**외부 도구로 PPB 조작하기** (Claude Code, Playwright 스크립트 등): 설정에서 엔드포인트 공개를 켠다.
+
+```json
+{ "automation": { "exposeEndpoint": true } }
+```
+
+(또는 환경변수 `PPB_AUTOMATION_EXPOSE=1`) 실행하면 `<앱 데이터 폴더>/automation/endpoint.json`에 `wsEndpoint`가 기록된다.
+
+```bash
+# Claude Code에 MCP로 연결
+claude mcp add ppb -- npx @playwright/mcp --cdp-endpoint <wsEndpoint>
+```
+```js
+// Playwright 스크립트에서 연결
+const browser = await chromium.connectOverCDP(wsEndpoint)
+const page = browser.contexts()[0].pages()[0]
+```
+
+엔드포인트는 실행할 때마다 바뀐다. 이 파일을 읽을 수 있으면 사용자의 탭(로그인 상태 포함)을 조작할 수 있으므로 필요할 때만 켤 것.
+
+### 동작 방식
+
+- Electron의 `--remote-debugging-port`는 쓰지 않는다. 인증 없이 모든 로컬 프로세스에 열리고, 브라우저 UI 화면까지 페이지로 노출되며, 새 탭 생성(`Target.createTarget`)도 지원하지 않기 때문이다.
+- 대신 `src/main/automation/cdpBridge.ts`가 CDP 서버 역할을 한다. 127.0.0.1의 추측 불가능한 경로에서만 열리고, 처음 쓸 때 시작하며, 한 번에 클라이언트 하나만 받는다.
+  - 브라우저 수준의 `Target` 도메인(탭 목록, 새 탭, 닫기, 활성화)은 TabManager를 기반으로 직접 구현한다. PPB UI는 노출되지 않는다.
+  - 페이지 수준 명령은 각 탭의 `webContents.debugger`로 전달한다(iframe·워커 하위 세션 포함).
+- Playwright MCP는 Electron에 내장된 Node(`ELECTRON_RUN_AS_NODE`)로 실행되므로 사용자 PC에 Node/npx가 필요 없다. 패키지에서는 `app.asar.unpacked`에 풀려 들어간다.
+- 테스트 모드의 Claude CLI는 이 MCP 서버의 도구만 쓸 수 있다. 임의 Node 코드를 실행하는 `browser_run_code_unsafe`는 막혀 있고, 파일·셸 등 기본 도구는 꺼져 있다.
+
 ## 구조
 
 ```
@@ -63,6 +100,10 @@ src/
 │   ├── tabs.ts              # TabManager: 탭마다 WebContentsView 하나
 │   ├── url.ts               # 주소창 입력 → URL / 검색어 판별
 │   ├── settings.ts          # 사용자 설정 (앱 데이터 폴더 + 환경변수)
+│   ├── automation/
+│   │   ├── cdpBridge.ts     # 탭만 노출하는 CDP 서버 (Playwright 연결 대상)
+│   │   ├── playwrightMcp.ts # 내장 Playwright MCP 실행 설정
+│   │   └── index.ts         # 창별 자동화: 브리지 시작, 엔드포인트 공개
 │   ├── capture.ts           # 페이지 캡처 (보이는 영역 / 전체 페이지 → PNG + 클립보드)
 │   └── ai/
 │       ├── provider.ts      # AiProvider 인터페이스
@@ -86,5 +127,5 @@ src/
 
 1. [x] Claude Code CLI로 페이지 Q&A (스트리밍, 새 대화)
 1. [ ] 설정 화면 (CLI 경로·모델 선택)
-2. [ ] 에이전트 모드: 클릭/입력/스크롤 도구로 페이지 조작
+2. [x] 에이전트(테스트) 모드: Playwright MCP로 페이지 조작·테스트
 3. [ ] 키보드 단축키 (Cmd+T/W/L), 히스토리·북마크

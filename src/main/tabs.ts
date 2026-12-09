@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, WebContentsView, shell, type WebContents } from 'electron'
@@ -21,8 +22,16 @@ interface Tab {
   favicon?: string
 }
 
-/** Owns one WebContentsView per tab and keeps the UI renderer informed of tab state. */
-export class TabManager {
+export interface TabEvents {
+  added: [id: number]
+  removed: [id: number]
+}
+
+/**
+ * Owns one WebContentsView per tab and keeps the UI renderer informed of tab state.
+ * Emits `added` / `removed` so other layers (e.g. browser automation) can follow the tab set.
+ */
+export class TabManager extends EventEmitter<TabEvents> {
   private tabs = new Map<number, Tab>()
   private order: number[] = []
   private activeId: number | null = null
@@ -32,7 +41,9 @@ export class TabManager {
   constructor(
     private readonly window: BrowserWindow,
     private readonly onState: (state: TabsState) => void
-  ) {}
+  ) {
+    super()
+  }
 
   create(url?: string): number {
     const id = this.nextId++
@@ -44,7 +55,7 @@ export class TabManager {
     this.order.push(id)
 
     const wc = view.webContents
-    const emit = (): void => this.emit()
+    const emit = (): void => this.emitState()
     wc.on('did-start-loading', emit)
     wc.on('did-stop-loading', emit)
     wc.on('did-navigate', emit)
@@ -63,6 +74,7 @@ export class TabManager {
 
     void wc.loadURL(url ? resolveInput(url) : NEW_TAB_URL)
     this.activate(id)
+    this.emit('added', id)
     return id
   }
 
@@ -74,6 +86,7 @@ export class TabManager {
     tab.view.webContents.close()
     this.tabs.delete(id)
     this.order.splice(index, 1)
+    this.emit('removed', id)
 
     if (this.activeId === id) {
       this.activeId = null
@@ -81,7 +94,7 @@ export class TabManager {
       if (fallback !== undefined) this.activate(fallback)
     }
     if (this.order.length === 0) this.create()
-    else this.emit()
+    else this.emitState()
   }
 
   activate(id: number): void {
@@ -94,7 +107,7 @@ export class TabManager {
     this.activeId = id
     this.window.contentView.addChildView(tab.view)
     tab.view.setBounds(this.bounds)
-    this.emit()
+    this.emitState()
   }
 
   navigate(id: number, input: string): void {
@@ -134,6 +147,11 @@ export class TabManager {
     return { url: wc.getURL(), title: wc.getTitle(), text: String(text).slice(0, MAX_PAGE_TEXT) }
   }
 
+  /** Tab ids in tab-strip order. */
+  ids(): number[] {
+    return [...this.order]
+  }
+
   get activeTabId(): number | null {
     return this.activeId
   }
@@ -164,7 +182,7 @@ export class TabManager {
     }
   }
 
-  private emit(): void {
+  private emitState(): void {
     if (!this.window.isDestroyed()) this.onState(this.getState())
   }
 }

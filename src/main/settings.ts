@@ -15,9 +15,17 @@ export interface Settings {
     /** Model alias or ID passed to `claude --model`. The CLI's own default when unset. */
     model?: string
   }
+  automation: {
+    /**
+     * Publish the CDP endpoint of PPB's tabs to `<userData>/automation/endpoint.json` at startup,
+     * so external tools (Claude Code + Playwright MCP, Playwright scripts) can drive PPB.
+     * Off by default: anyone who can read that file can control the user's tabs.
+     */
+    exposeEndpoint: boolean
+  }
 }
 
-const DEFAULTS: Settings = { ai: { provider: 'claude-cli' } }
+const DEFAULTS: Settings = { ai: { provider: 'claude-cli' }, automation: { exposeEndpoint: false } }
 
 /** In development, read the project's gitignored .env into process.env. Packaged builds ignore it. */
 export function loadDevEnv(): void {
@@ -40,7 +48,9 @@ export function loadSettings(): Settings {
   const ai = { ...DEFAULTS.ai, ...file.ai }
   if (process.env.PPB_CLAUDE_PATH) ai.claudePath = process.env.PPB_CLAUDE_PATH
   if (process.env.PPB_CLAUDE_MODEL) ai.model = process.env.PPB_CLAUDE_MODEL
-  return { ...DEFAULTS, ...file, ai }
+  const automation = { ...DEFAULTS.automation, ...file.automation }
+  if (process.env.PPB_AUTOMATION_EXPOSE) automation.exposeEndpoint = process.env.PPB_AUTOMATION_EXPOSE === '1'
+  return { ...DEFAULTS, ...file, ai, automation }
 }
 
 export function saveSettings(settings: Settings): void {

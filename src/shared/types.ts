@@ -57,8 +57,11 @@ export interface BrowserApi {
   }
   ai: {
     getPageContext(): Promise<PageContext | null>
-    /** Resolves with the full answer; chunks arrive earlier through onDelta. */
-    ask(question: string): Promise<string>
+    /**
+     * Resolves with the full answer; chunks arrive earlier through onDelta.
+     * `agent` mode lets the AI drive the tabs (Playwright) to test or automate pages.
+     */
+    ask(question: string, mode?: 'chat' | 'agent'): Promise<string>
     onDelta(listener: (text: string) => void): () => void
     /** Starts a new conversation. */
     reset(): Promise<void>

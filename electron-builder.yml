@@ -11,6 +11,13 @@ files:
   - '!**/*.map'
 
 asar: true
+# The bundled Playwright MCP server runs as a separate process on Electron's Node
+# (ELECTRON_RUN_AS_NODE); keep it and Playwright as real files on disk.
+asarUnpack:
+  - node_modules/@playwright/mcp/**
+  - node_modules/playwright/**
+  - node_modules/playwright-core/**
+
 mac:
   category: public.app-category.productivity
   target:

@@ -22,7 +22,7 @@ const api: BrowserApi = {
   },
   ai: {
     getPageContext: () => ipcRenderer.invoke(IPC.aiPageContext),
-    ask: (question) => ipcRenderer.invoke(IPC.aiAsk, question),
+    ask: (question, mode) => ipcRenderer.invoke(IPC.aiAsk, question, mode),
     onDelta: (listener) => {
       const handler = (_e: Electron.IpcRendererEvent, text: string): void => listener(text)
       ipcRenderer.on(IPC.aiDelta, handler)
