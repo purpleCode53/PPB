@@ -109,7 +109,65 @@ function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Pr
   })
 }
 
+/**
+ * Chrome-style app menu. Electron's default menu binds Cmd+W to "Close Window",
+ * which would close every tab at once; here it closes only the active tab.
+ */
+function buildAppMenu(): void {
+  const isMac = process.platform === 'darwin'
+  const closeTab = (win: BrowserWindow | undefined): void => {
+    if (!tabs) return win?.close()
+    const id = tabs.activeTabId
+    // Like Chrome, closing the last tab closes the window.
+    if (id == null || tabs.getState().tabs.length <= 1) return win?.close()
+    tabs.close(id)
+  }
+  const reloadTab = (): void => {
+    const id = tabs?.activeTabId
+    if (id != null) tabs?.reload(id)
+  }
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(isMac ? [{ role: 'appMenu' as const }] : []),
+      {
+        label: '파일',
+        submenu: [
+          {
+            label: '새 탭',
+            accelerator: 'CmdOrCtrl+T',
+            click: () => (tabs ? tabs.create() : createWindow())
+          },
+          {
+            label: '탭 닫기',
+            accelerator: 'CmdOrCtrl+W',
+            click: (_item, win) => closeTab(win as BrowserWindow | undefined)
+          },
+          { label: '창 닫기', accelerator: 'CmdOrCtrl+Shift+W', role: 'close' }
+        ]
+      },
+      { role: 'editMenu' },
+      {
+        label: '보기',
+        submenu: [
+          { label: '새로고침', accelerator: 'CmdOrCtrl+R', click: reloadTab },
+          { type: 'separator' },
+          { role: 'toggleDevTools' },
+          { type: 'separator' },
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' }
+        ]
+      },
+      { role: 'windowMenu' }
+    ])
+  )
+}
+
 app.whenReady().then(() => {
+  buildAppMenu()
   registerIpc()
   createWindow()
   app.on('activate', () => {
