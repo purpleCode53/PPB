@@ -142,6 +142,7 @@ function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Pr
     let chosen = false
     const run = (mode: CaptureMode) => () => {
       chosen = true
+      if (!sender.isDestroyed()) sender.send(IPC.captureStarted)
       capturePage(wc, mode).then((capture) => {
         const id = nextCaptureId++
         captures.set(id, capture)

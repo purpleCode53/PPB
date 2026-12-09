@@ -24,6 +24,8 @@ export function Toolbar({
   const [input, setInput] = useState('')
   const [editing, setEditing] = useState(false)
   const [captureError, setCaptureError] = useState<string | null>(null)
+  const [capturing, setCapturing] = useState(false)
+  useEffect(() => window.browser.capture.onStarted(() => setCapturing(true)), [])
   const hideTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(hideTimer.current), [])
 
@@ -37,6 +39,8 @@ export function Toolbar({
     } catch (err) {
       setCaptureError(errorMessage(err) ?? '알 수 없는 오류가 발생했습니다.')
       hideTimer.current = window.setTimeout(() => setCaptureError(null), 6000)
+    } finally {
+      setCapturing(false)
     }
   }
   const inputRef = useRef<HTMLInputElement>(null)
@@ -113,8 +117,9 @@ export function Toolbar({
           spellCheck={false}
         />
       </form>
+      {capturing && <span className="capture-status">캡처 중…</span>}
       {captureError && <span className="capture-status error">캡처 실패: {captureError}</span>}
-      <button disabled={!tab} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">
+      <button disabled={!tab || capturing} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">
         ⧉
       </button>
       <button

@@ -149,6 +149,8 @@ export interface BrowserApi {
   capture: {
     /** Pops up the native capture menu at (x, y); resolves null if dismissed. */
     showMenu(x: number, y: number): Promise<CapturePreview | null>
+    /** Fires when a menu item is picked, i.e. capturing has begun (it can take a while mid-navigation). */
+    onStarted(listener: () => void): () => void
     /** Opens a save dialog for the capture; resolves with the saved path, or null if cancelled. */
     save(id: number): Promise<string | null>
     copy(id: number): Promise<void>
@@ -182,6 +184,7 @@ export const IPC = {
   findResult: 'find:result',
   uiCommand: 'ui:command',
   captureMenu: 'capture:menu',
+  captureStarted: 'capture:started',
   captureSave: 'capture:save',
   captureCopy: 'capture:copy',
   captureDiscard: 'capture:discard',
