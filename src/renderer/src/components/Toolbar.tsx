@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TabInfo } from '@shared/types'
 
 interface Props {
@@ -11,11 +11,17 @@ export function Toolbar({ tab, sidebarOpen, onToggleSidebar }: Props): React.JSX
   const api = window.browser.tabs
   const [input, setInput] = useState('')
   const [editing, setEditing] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   // Follow the page URL unless the user is typing.
   useEffect(() => {
     if (!editing) setInput(tab?.url ?? '')
   }, [tab?.id, tab?.url, editing])
+
+  // A fresh tab is ready to type into, like other browsers.
+  useEffect(() => {
+    if (tab?.isNewTab) inputRef.current?.focus()
+  }, [tab?.id, tab?.isNewTab])
 
   return (
     <div className="toolbar">
@@ -37,6 +43,7 @@ export function Toolbar({ tab, sidebarOpen, onToggleSidebar }: Props): React.JSX
         }}
       >
         <input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onFocus={(e) => {

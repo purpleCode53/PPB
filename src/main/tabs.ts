@@ -1,8 +1,17 @@
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BrowserWindow, WebContentsView, shell } from 'electron'
 import type { Bounds, PageContext, TabInfo, TabsState } from '@shared/types'
 import { resolveInput } from './url'
 
-const NEW_TAB_URL = 'https://www.google.com'
+/** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
+const NEW_TAB_URL = process.env.ELECTRON_RENDERER_URL
+  ? `${process.env.ELECTRON_RENDERER_URL}/newtab.html`
+  : pathToFileURL(join(__dirname, '../renderer/newtab.html')).href
+
+function isNewTabUrl(url: string): boolean {
+  return url === NEW_TAB_URL
+}
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
 const MAX_PAGE_TEXT = 50_000
 
@@ -25,7 +34,7 @@ export class TabManager {
     private readonly onState: (state: TabsState) => void
   ) {}
 
-  create(url: string = NEW_TAB_URL): number {
+  create(url?: string): number {
     const id = this.nextId++
     const view = new WebContentsView({
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
@@ -52,7 +61,7 @@ export class TabManager {
       return { action: 'deny' }
     })
 
-    void wc.loadURL(resolveInput(url))
+    void wc.loadURL(url ? resolveInput(url) : NEW_TAB_URL)
     this.activate(id)
     return id
   }
@@ -115,6 +124,7 @@ export class TabManager {
     const tab = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
     if (!tab) return null
     const wc = tab.view.webContents
+    if (isNewTabUrl(wc.getURL())) return null
     let text = ''
     try {
       text = await wc.executeJavaScript('document.body ? document.body.innerText : ""', true)
@@ -133,10 +143,12 @@ export class TabManager {
 
   private toInfo(tab: Tab): TabInfo {
     const wc = tab.view.webContents
+    const isNewTab = isNewTabUrl(wc.getURL()) || wc.getURL() === ''
     return {
       id: tab.id,
-      url: wc.getURL(),
-      title: wc.getTitle() || 'New Tab',
+      url: isNewTab ? '' : wc.getURL(),
+      title: isNewTab ? '새 탭' : wc.getTitle() || wc.getURL(),
+      isNewTab,
       favicon: tab.favicon,
       isLoading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action https:" />
+    <title>새 탭</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #1e1f22;
+        color: #e6e6e8;
+        font: 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding-top: 22vh;
+        gap: 24px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 40px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: #7c6cf2;
+      }
+      input {
+        width: min(560px, 80vw);
+        height: 44px;
+        padding: 0 20px;
+        border: 1px solid #3a3c42;
+        border-radius: 22px;
+        background: #2b2d31;
+        color: inherit;
+        font: inherit;
+        outline: none;
+      }
+      input:focus {
+        border-color: #7c6cf2;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>PPB</h1>
+      <form action="https://www.google.com/search" method="get">
+        <input name="q" placeholder="Google 검색" autocomplete="off" spellcheck="false" />
+      </form>
+    </main>
+  </body>
+</html>

@@ -9,6 +9,14 @@ export default defineConfig({
   preload: { resolve: { alias: shared } },
   renderer: {
     resolve: { alias: shared },
-    plugins: [react()]
+    plugins: [react()],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          newtab: resolve(__dirname, 'src/renderer/newtab.html')
+        }
+      }
+    }
   }
 })

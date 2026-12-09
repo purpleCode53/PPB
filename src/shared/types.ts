@@ -3,6 +3,8 @@ export interface TabInfo {
   url: string
   title: string
   favicon?: string
+  /** Showing the built-in new-tab page (address bar stays empty). */
+  isNewTab: boolean
   isLoading: boolean
   canGoBack: boolean
   canGoForward: boolean
