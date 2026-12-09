@@ -1,25 +1,104 @@
 import { app } from 'electron'
 import { join } from 'node:path'
-import { loadSettings } from '../settings'
-import { ClaudeCliProvider } from './claudeCli'
-import type { AiProvider } from './provider'
-import type { McpStdioServer } from '../automation/playwrightMcp'
+import type { AiAgentId, AiAgentInfo, AiAgentsState } from '@shared/types'
+import { loadSettings, type CliAgentSettings } from '../settings'
+import { ClaudeCliProvider, type CliAgentOptions } from './claudeCli'
+import { CodexCliProvider } from './codexCli'
+import { findCli } from './findCli'
+import type { AiProvider, AskRequest, AskResult, BrowserMcpFactory } from './provider'
 
-export type { AiMode, AiProvider } from './provider'
+export type { AiAgentId, AiProvider, BrowserMcpFactory } from './provider'
 
-/** Builds the provider chosen in settings. New backends (e.g. an API-key provider) plug in here. */
-export function createAiProvider(
-  browserMcp: () => Promise<{ server: McpStdioServer; blockedTools: string[] }>
-): AiProvider {
-  const { ai } = loadSettings()
-  switch (ai.provider) {
-    case 'claude-cli':
-    default:
-      return new ClaudeCliProvider({
-        claudePath: ai.claudePath,
-        model: ai.model,
-        workDir: join(app.getPath('userData'), 'ai-workspace'),
-        browserMcp
-      })
+/**
+ * CLI agents PPB can drive, one entry each (the same shape as Orca's agent specs): which binary,
+ * how to set it up, and the provider that speaks its protocol. A new CLI plugs in here.
+ */
+interface AgentSpec {
+  id: AiAgentId
+  label: string
+  binary: string
+  setupHint: string
+  settings: (s: ReturnType<typeof loadSettings>['ai']) => CliAgentSettings
+  create: (options: CliAgentOptions) => AiProvider
+}
+
+const AGENTS: AgentSpec[] = [
+  {
+    id: 'claude',
+    label: 'Claude',
+    binary: 'claude',
+    setupHint: 'Claude Code 설치 후 터미널에서 `claude` 실행해 로그인 (https://claude.com/claude-code)',
+    settings: (ai) => ai.claude,
+    create: (options) => new ClaudeCliProvider(options)
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    binary: 'codex',
+    setupHint: '`npm i -g @openai/codex` 설치 후 터미널에서 `codex login`',
+    settings: (ai) => ai.codex,
+    create: (options) => new CodexCliProvider(options)
   }
+]
+
+/** Lists the agents and whether each CLI is installed. */
+export function listAgents(): AiAgentsState {
+  const { ai } = loadSettings()
+  const agents: AiAgentInfo[] = AGENTS.map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+    available: findCli(spec.binary, spec.settings(ai).path) !== null,
+    setupHint: spec.setupHint
+  }))
+  // Start on an installed agent when the configured default isn't installed.
+  const preferred = agents.find((a) => a.id === ai.defaultAgent)
+  const defaultAgent = preferred?.available ? preferred.id : (agents.find((a) => a.available)?.id ?? ai.defaultAgent)
+  return { agents, defaultAgent }
+}
+
+/**
+ * Routes each question to the chosen agent's provider. Every agent keeps its own conversation,
+ * so switching agents in the panel doesn't lose the other one.
+ */
+class AgentHub implements AiProvider {
+  private readonly providers = new Map<AiAgentId, AiProvider>()
+
+  constructor(private readonly browserMcp: BrowserMcpFactory) {}
+
+  ask(request: AskRequest): Promise<AskResult> {
+    const settings = loadSettings().ai
+    const id = request.agent ?? settings.defaultAgent
+    let provider = this.providers.get(id)
+    if (!provider) {
+      const spec = AGENTS.find((a) => a.id === id)
+      if (!spec) return Promise.reject(new Error(`알 수 없는 AI 에이전트: ${id}`))
+      const { path, model } = spec.settings(settings)
+      provider = spec.create({
+        path,
+        model,
+        // Per-agent folder outside the project; nothing is written into the repo.
+        workDir: join(app.getPath('userData'), 'ai-workspace', id),
+        browserMcp: this.browserMcp
+      })
+      this.providers.set(id, provider)
+    }
+    return provider.ask(request)
+  }
+
+  stop(agent?: AiAgentId): void {
+    for (const [id, p] of this.providers) if (!agent || id === agent) p.stop()
+  }
+
+  reset(): void {
+    for (const p of this.providers.values()) p.reset()
+  }
+
+  dispose(): void {
+    for (const p of this.providers.values()) p.dispose()
+    this.providers.clear()
+  }
+}
+
+export function createAiProvider(browserMcp: BrowserMcpFactory): AiProvider {
+  return new AgentHub(browserMcp)
 }

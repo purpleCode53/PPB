@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type BrowserApi, type FindResult, type TabsState, type UiCommand } from '@shared/types'
+import { IPC, type AiEvent, type BrowserApi, type FindResult, type TabsState, type UiCommand } from '@shared/types'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -29,12 +29,14 @@ const api: BrowserApi = {
   },
   ai: {
     getPageContext: () => ipcRenderer.invoke(IPC.aiPageContext),
-    ask: (question, mode) => ipcRenderer.invoke(IPC.aiAsk, question, mode),
-    onDelta: (listener) => {
-      const handler = (_e: Electron.IpcRendererEvent, text: string): void => listener(text)
-      ipcRenderer.on(IPC.aiDelta, handler)
-      return () => ipcRenderer.removeListener(IPC.aiDelta, handler)
+    agents: () => ipcRenderer.invoke(IPC.aiAgents),
+    ask: (question, options) => ipcRenderer.invoke(IPC.aiAsk, question, options),
+    onEvent: (listener) => {
+      const handler = (_e: Electron.IpcRendererEvent, event: AiEvent): void => listener(event)
+      ipcRenderer.on(IPC.aiEvent, handler)
+      return () => ipcRenderer.removeListener(IPC.aiEvent, handler)
     },
+    stop: () => ipcRenderer.invoke(IPC.aiStop),
     reset: () => ipcRenderer.invoke(IPC.aiReset)
   },
   find: {

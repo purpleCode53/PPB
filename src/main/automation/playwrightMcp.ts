@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 
-/** A stdio MCP server entry in the shape Claude Code's `--mcp-config` expects. */
+/** A stdio MCP server: the shape Claude Code's `--mcp-config` expects, and what Codex's `mcp_servers` takes. */
 export interface McpStdioServer {
   type: 'stdio'
   command: string
@@ -23,14 +23,20 @@ function playwrightMcpCli(): string {
 }
 
 /**
- * Playwright MCP, attached to PPB's own tabs through the CDP bridge. It runs on Electron's
- * embedded Node (ELECTRON_RUN_AS_NODE), so users don't need Node or npx installed.
+ * Playwright MCP, attached to PPB's own tabs through the CDP bridge and wrapped by mcp-filter so
+ * the blocked tools don't exist for any agent. Runs on Electron's embedded Node
+ * (ELECTRON_RUN_AS_NODE), so users don't need Node or npx installed.
  */
 export function playwrightMcpServer(cdpEndpoint: string, outputDir: string): McpStdioServer {
   return {
     type: 'stdio',
     command: process.execPath,
-    args: [playwrightMcpCli(), '--cdp-endpoint', cdpEndpoint, '--output-dir', outputDir, '--codegen', 'none'],
+    args: [
+      join(__dirname, 'mcp-filter.js'),
+      '--block', BLOCKED_PLAYWRIGHT_TOOLS.join(','),
+      '--',
+      playwrightMcpCli(), '--cdp-endpoint', cdpEndpoint, '--output-dir', outputDir, '--codegen', 'none'
+    ],
     env: { ELECTRON_RUN_AS_NODE: '1' }
   }
 }

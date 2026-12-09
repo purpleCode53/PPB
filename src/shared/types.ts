@@ -26,6 +26,8 @@ export interface PageContext {
   url: string
   title: string
   text: string
+  /** Text the user has selected on the page, if any. */
+  selection?: string
 }
 
 export type CaptureMode = 'visible' | 'full'
@@ -50,6 +52,45 @@ export interface FindResult {
 export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous'
 
 /** API exposed to the browser UI renderer via the preload script. */
+/** CLI coding agents PPB can talk to, using the user's own installed CLI and login. */
+export type AiAgentId = 'claude' | 'codex'
+
+export interface AiAgentInfo {
+  id: AiAgentId
+  label: string
+  /** Whether the CLI executable was found on this machine. */
+  available: boolean
+  /** How to install / log in, shown when it isn't available. */
+  setupHint: string
+}
+
+export interface AiAgentsState {
+  agents: AiAgentInfo[]
+  defaultAgent: AiAgentId
+}
+
+export interface AskOptions {
+  agent?: AiAgentId
+  /** Send the active tab (URL, title, text, selection) with the question. Default true. */
+  includePage?: boolean
+}
+
+/**
+ * What an agent does during one answer, streamed to the panel as it happens (like Orca's
+ * transcript rows): answer text, reasoning, and browser tool calls with their results.
+ */
+export type AiEvent =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'tool-start'; id: string; name: string; input?: unknown }
+  | { type: 'tool-end'; id: string; ok: boolean; output?: string }
+
+/** How an answer ended. Errors reject the ask instead. */
+export interface AskResult {
+  /** The user pressed stop before the agent finished. */
+  stopped: boolean
+}
+
 export interface BrowserApi {
   tabs: {
     create(url?: string): Promise<number>
@@ -67,13 +108,14 @@ export interface BrowserApi {
   }
   ai: {
     getPageContext(): Promise<PageContext | null>
-    /**
-     * Resolves with the full answer; chunks arrive earlier through onDelta.
-     * `agent` mode lets the AI drive the tabs (Playwright) to test or automate pages.
-     */
-    ask(question: string, mode?: 'chat' | 'agent'): Promise<string>
-    onDelta(listener: (text: string) => void): () => void
-    /** Starts a new conversation. */
+    /** The CLI agents and which of them are installed. */
+    agents(): Promise<AiAgentsState>
+    /** Resolves when the answer is complete; its content arrives through onEvent. */
+    ask(question: string, options?: AskOptions): Promise<AskResult>
+    onEvent(listener: (event: AiEvent) => void): () => void
+    /** Stops the answer in progress; the conversation continues. */
+    stop(): Promise<void>
+    /** Starts new conversations (all agents). */
     reset(): Promise<void>
   }
   find: {
@@ -110,8 +152,10 @@ export const IPC = {
   tabsState: 'tabs:state',
   layoutSetBounds: 'layout:set-bounds',
   aiPageContext: 'ai:page-context',
+  aiAgents: 'ai:agents',
   aiAsk: 'ai:ask',
-  aiDelta: 'ai:delta',
+  aiEvent: 'ai:event',
+  aiStop: 'ai:stop',
   aiReset: 'ai:reset',
   findStart: 'find:start',
   findStop: 'find:stop',

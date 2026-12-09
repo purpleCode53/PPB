@@ -1,8 +1,8 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
-import { IPC, type Bounds, type CaptureMode, type CapturePreview } from '@shared/types'
+import { IPC, type AskOptions, type Bounds, type CaptureMode, type CapturePreview } from '@shared/types'
 import { TabManager } from './tabs'
-import { createAiProvider, type AiMode, type AiProvider } from './ai'
+import { createAiProvider, listAgents, type AiProvider } from './ai'
 import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
@@ -75,14 +75,23 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
   ipcMain.on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
   ipcMain.handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
-  ipcMain.handle(IPC.aiAsk, async (e, question: string, mode: AiMode = 'chat') => {
-    ai ??= createAiProvider(() => {
+  ipcMain.handle(IPC.aiAgents, () => listAgents())
+  ipcMain.handle(IPC.aiAsk, async (e, question: string, options: AskOptions = {}) => {
+    ai ??= createAiProvider(async () => {
       if (!automation) throw new Error('브라우저 창이 없습니다.')
       return automation.browserMcp()
     })
-    const page = (await tabs?.getActivePageContext()) ?? null
-    return ai.ask({ question, mode, page, onDelta: (text) => e.sender.send(IPC.aiDelta, text) })
+    const page = options.includePage === false ? null : ((await tabs?.getActivePageContext()) ?? null)
+    return ai.ask({
+      question,
+      agent: options.agent,
+      page,
+      onEvent: (event) => {
+        if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
+      }
+    })
   })
+  ipcMain.handle(IPC.aiStop, () => ai?.stop())
   ipcMain.handle(IPC.aiReset, () => ai?.reset())
   ipcMain.on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
     const id = tabs?.activeTabId
