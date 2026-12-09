@@ -14,15 +14,29 @@ Electron + React + TypeScript AI 브라우저. 실행·구조·설정은 README.
    - `node_modules`는 메인 폴더의 것이 자동으로 symlink된다. 의존성을 바꾸는 작업이면 symlink를 지우고 그 worktree에서 `npm install`.
    - AI 기능을 개발 모드로 실행하려면 메인 폴더의 `.env`를 연결한다: `ln -s ../../../.env .env` (gitignore됨).
 3. 작업과 커밋은 worktree 브랜치에서 한다. `npm run typecheck`와 `npm run build`가 통과해야 한다.
-4. main에 반영하는 것은 **사용자가 요청할 때만** 한다:
+4. 작업이 끝나면 **PR로만** main에 반영한다. main에 직접 커밋·merge·fast-forward하지 않는다.
    ```bash
-   git rebase main                                   # worktree 안에서, 최신 main 위로
-   git -C <메인 폴더> merge --ff-only worktree-<이름>   # 메인 폴더의 main에 반영
+   git fetch origin
+   git rebase origin/main                    # worktree 안에서, 최신 main 위로. 충돌은 자기 브랜치에서 해결
+   git push -u origin worktree-<이름>
+   gh pr create --base main --head worktree-<이름> --title "v0.1.NNN: <요약>" --body "..."
    ```
-   메인 폴더에 커밋되지 않은 변경이 있으면 멈추고 사용자에게 알린다. push도 사용자가 요청할 때만.
-5. 작업이 끝나고 반영까지 됐으면 `ExitWorktree`(`action: "remove"`)로 정리한다. 반영 전이면 `keep`.
+   - PR은 커밋 하나로 만든다(필요하면 squash). 이 커밋에서 버전을 올리고 태그를 붙인다. 형식은 아래 "버전과 커밋 메시지" 참고.
+   - 다른 PR과 버전 번호가 겹치면, 나중에 merge되는 쪽이 rebase하면서 다음 번호로 올리고 태그도 다시 붙인다.
+   - PR 본문: 요약, 변경(파일별), 확인 방법(재현 단계와 기대 결과), 검증한 것, 직접 확인하지 못한 부분.
+   - **PR merge는 QC 확인과 사용자 승인 뒤에 한다. 직접 merge하지 않는다.**
+5. PR을 연 뒤에는 `ExitWorktree`(`action: "keep"`)로 나온다. PR이 merge되면 worktree와 브랜치를 정리한다(`git worktree remove`, `git branch -d`).
+
+완료 보고에는 브랜치 이름, PR 링크, 버전과 태그, 확인 방법, 직접 확인하지 못한 부분을 적는다.
 
 다른 세션과 같은 파일을 고칠 가능성이 있으면 `ListAgents`로 확인하고 `SendMessage`로 알린다.
+
+## 버전과 커밋 메시지
+
+- 버전은 `v0.1.NNN`(세 자리, 0 채움)이고 PR마다 1씩 올린다. 다음 번호는 `git fetch --tags` 후 `git tag -l 'v*'`(다른 세션이 로컬에 먼저 붙인 태그 포함)와 열린 PR 제목(`gh pr list`) 중 가장 큰 번호 + 1.
+- `package.json`(과 `npm install --package-lock-only`로 `package-lock.json`)의 `version`은 semver라 `0.1.N`으로 쓴다(예: v0.1.004 → `0.1.4`).
+- 커밋 제목은 버전만(`v0.1.004`), 본문은 `[기능 이름]` 섹션별로 무엇을·왜 바꿨는지 적는다.
+- 태그는 같은 이름의 annotated 태그: `git tag -a v0.1.004 -m "v0.1.004"` 후 `git push origin v0.1.004`. rebase로 커밋이 바뀌면 태그를 지우고 다시 붙인다(`git tag -f`, `git push -f origin v0.1.004`).
 
 ## 개인 정보
 
