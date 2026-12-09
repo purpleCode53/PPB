@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { CapturePreview, TabInfo } from '@shared/types'
 import { errorMessage } from '../errorMessage'
 
@@ -40,10 +41,28 @@ export function Toolbar({
   }
   const inputRef = useRef<HTMLInputElement>(null)
 
+  const tabUrl = tab?.url ?? ''
+
+  // Another tab: show its address, dropping any half-typed text (it belonged to the old tab).
+  useEffect(() => {
+    setInput(tabUrl)
+    // Only on a tab switch; URL changes of the same tab are handled below.
+  }, [tab?.id])
+
   // Follow the page URL unless the user is typing.
   useEffect(() => {
-    if (!editing) setInput(tab?.url ?? '')
-  }, [tab?.id, tab?.url, editing])
+    if (!editing) setInput(tabUrl)
+  }, [tabUrl, editing])
+
+  /** Esc while editing puts the tab's address back, all selected, like Chrome. Unedited, Esc does nothing. */
+  const onAddressKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key !== 'Escape' || input === tabUrl) return
+    // Handled here: don't let it also close the capture preview or other Esc listeners.
+    e.preventDefault()
+    e.stopPropagation()
+    flushSync(() => setInput(tabUrl))
+    e.currentTarget.select()
+  }
 
   // Cmd+L: select the whole address, ready to type over.
   useEffect(
@@ -89,6 +108,7 @@ export function Toolbar({
             e.target.select()
           }}
           onBlur={() => setEditing(false)}
+          onKeyDown={onAddressKeyDown}
           placeholder="검색어 또는 URL 입력"
           spellCheck={false}
         />

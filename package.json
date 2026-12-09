@@ -1,6 +1,6 @@
 {
   "name": "ppb",
-  "version": "0.1.9",
+  "version": "0.1.12",
   "description": "AI browser built on Electron",
   "private": true,
   "main": "./out/main/index.js",
