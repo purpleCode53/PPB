@@ -13,6 +13,10 @@ const NEW_TAB_URL = process.env.ELECTRON_RENDERER_URL
 function isNewTabUrl(url: string): boolean {
   return url === NEW_TAB_URL
 }
+/** How many closed tabs Cmd+Shift+T can bring back. */
+const MAX_CLOSED_TABS = 25
+/** Chrome's zoom steps, as factors. */
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
 const MAX_PAGE_TEXT = 50_000
 
@@ -25,6 +29,7 @@ interface Tab {
 export interface TabEvents {
   added: [id: number]
   removed: [id: number]
+  found: [id: number, result: Electron.Result]
 }
 
 /**
@@ -37,6 +42,8 @@ export class TabManager extends EventEmitter<TabEvents> {
   private activeId: number | null = null
   private nextId = 1
   private bounds: Bounds = { x: 0, y: 0, width: 0, height: 0 }
+  /** Recently closed tabs, newest last, for Cmd+Shift+T. */
+  private closed: { url: string; index: number }[] = []
 
   constructor(
     private readonly window: BrowserWindow,
@@ -45,14 +52,16 @@ export class TabManager extends EventEmitter<TabEvents> {
     super()
   }
 
-  create(url?: string): number {
+  /** Opens a tab and activates it. `index` places it in the tab strip (default: at the end). */
+  create(url?: string, index?: number): number {
     const id = this.nextId++
     const view = new WebContentsView({
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
     const tab: Tab = { id, view }
     this.tabs.set(id, tab)
-    this.order.push(id)
+    if (index === undefined || index >= this.order.length) this.order.push(id)
+    else this.order.splice(Math.max(0, index), 0, id)
 
     const wc = view.webContents
     const emit = (): void => this.emitState()
@@ -65,6 +74,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       tab.favicon = favicons[0]
       emit()
     })
+    wc.on('found-in-page', (_e, result) => this.emit('found', id, result))
     // Links that want a new window open as a new tab instead.
     wc.setWindowOpenHandler(({ url: target }) => {
       if (/^https?:/i.test(target)) this.activate(this.create(target))
@@ -82,6 +92,11 @@ export class TabManager extends EventEmitter<TabEvents> {
     const tab = this.tabs.get(id)
     if (!tab) return
     const index = this.order.indexOf(id)
+    const url = tab.view.webContents.getURL()
+    if (url && !isNewTabUrl(url)) {
+      this.closed.push({ url, index })
+      if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
+    }
     this.window.contentView.removeChildView(tab.view)
     tab.view.webContents.close()
     this.tabs.delete(id)
@@ -102,12 +117,36 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!tab) return
     if (this.activeId !== null && this.activeId !== id) {
       const prev = this.tabs.get(this.activeId)
-      if (prev) this.window.contentView.removeChildView(prev.view)
+      if (prev) {
+        this.window.contentView.removeChildView(prev.view)
+        // The find bar closes on tab switch; don't leave its highlights behind.
+        prev.view.webContents.stopFindInPage('keepSelection')
+      }
     }
     this.activeId = id
     this.window.contentView.addChildView(tab.view)
     tab.view.setBounds(this.bounds)
     this.emitState()
+  }
+
+  /** Reopens the most recently closed tab where it was (Cmd+Shift+T). */
+  reopenClosed(): void {
+    const last = this.closed.pop()
+    if (last) this.create(last.url, last.index)
+  }
+
+  /** Activates the tab `delta` places away from the active one, wrapping around. */
+  activateRelative(delta: number): void {
+    if (this.order.length === 0) return
+    const current = this.activeId !== null ? this.order.indexOf(this.activeId) : 0
+    const next = (current + delta + this.order.length) % this.order.length
+    this.activate(this.order[next])
+  }
+
+  /** Activates the tab at `index` (0-based); -1 means the last tab. */
+  activateAt(index: number): void {
+    const id = index < 0 ? this.order[this.order.length - 1] : this.order[index]
+    if (id !== undefined) this.activate(id)
   }
 
   navigate(id: number, input: string): void {
@@ -124,6 +163,39 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   reload(id: number): void {
     this.tabs.get(id)?.view.webContents.reload()
+  }
+
+  /** Reload bypassing the cache (Cmd+Shift+R). */
+  hardReload(id: number): void {
+    this.tabs.get(id)?.view.webContents.reloadIgnoringCache()
+  }
+
+  /** Steps the page zoom through Chrome's levels: +1 in, -1 out, 0 back to 100%. */
+  zoom(id: number, direction: -1 | 0 | 1): void {
+    const wc = this.tabs.get(id)?.view.webContents
+    if (!wc) return
+    if (direction === 0) return wc.setZoomFactor(1)
+    const current = wc.getZoomFactor()
+    const next =
+      direction > 0
+        ? ZOOM_STEPS.find((f) => f > current + 0.001)
+        : [...ZOOM_STEPS].reverse().find((f) => f < current - 0.001)
+    if (next !== undefined) wc.setZoomFactor(next)
+  }
+
+  /**
+   * Searches the page; results arrive through the `found` event.
+   * `newSearch` starts over (the text changed); otherwise it steps to the next/previous match.
+   */
+  find(id: number, text: string, forward: boolean, newSearch: boolean): void {
+    const wc = this.tabs.get(id)?.view.webContents
+    // Electron's `findNext` option means "begin a new find session", despite its name.
+    if (wc && text) wc.findInPage(text, { forward, findNext: newSearch })
+  }
+
+  stopFind(id: number): void {
+    const wc = this.tabs.get(id)?.view.webContents
+    if (wc && !wc.isDestroyed()) wc.stopFindInPage('keepSelection')
   }
 
   setBounds(bounds: Bounds): void {

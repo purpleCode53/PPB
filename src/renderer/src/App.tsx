@@ -4,18 +4,51 @@ import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
 import { AiSidebar } from './components/AiSidebar'
 import { CapturePreview } from './components/CapturePreview'
+import { FindBar } from './components/FindBar'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [preview, setPreview] = useState<Preview | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findFocus, setFindFocus] = useState(0)
+  const [findStep, setFindStep] = useState({ token: 0, forward: true })
   const previewOpen = preview !== null
 
   useEffect(() => {
     void window.browser.tabs.getState().then(setState)
     return window.browser.tabs.onState(setState)
   }, [])
+
+  // Read from the menu-command listener, which is subscribed once.
+  const findOpenRef = useRef(findOpen)
+  findOpenRef.current = findOpen
+
+  // Cmd+F / Cmd+G / Cmd+Shift+G from the app menu. (Cmd+L is handled by the toolbar.)
+  useEffect(
+    () =>
+      window.browser.onCommand((command) => {
+        if (command !== 'find' && command !== 'find-next' && command !== 'find-previous') return
+        // Opening the bar already searches for the last query, so only step when it was open.
+        if (command !== 'find' && findOpenRef.current) {
+          setFindStep((s) => ({ token: s.token + 1, forward: command === 'find-next' }))
+        }
+        setFindOpen(true)
+        setFindFocus((n) => n + 1)
+      }),
+    []
+  )
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false)
+    setFindStep({ token: 0, forward: true })
+  }, [])
+
+  // Find results belong to one page, so switching tabs closes the bar (the main process clears the highlights).
+  useEffect(() => {
+    closeFind()
+  }, [state.activeId, closeFind])
 
   // The page itself is a native WebContentsView; keep it aligned with the empty content area.
   useLayoutEffect(() => {
@@ -63,6 +96,7 @@ export function App(): React.JSX.Element {
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onCaptured={setPreview}
       />
+      {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       <div className="main">
         <div className="content" ref={contentRef} />
         {sidebarOpen && <AiSidebar tab={active} />}

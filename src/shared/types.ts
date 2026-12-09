@@ -39,6 +39,16 @@ export interface CapturePreview {
   height: number
 }
 
+/** Result of a find-in-page request (Cmd+F). */
+export interface FindResult {
+  /** 1-based position of the highlighted match; 0 when nothing matched. */
+  activeMatchOrdinal: number
+  matches: number
+}
+
+/** Commands the app menu's shortcuts hand to the UI renderer. */
+export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous'
+
 /** API exposed to the browser UI renderer via the preload script. */
 export interface BrowserApi {
   tabs: {
@@ -66,6 +76,15 @@ export interface BrowserApi {
     /** Starts a new conversation. */
     reset(): Promise<void>
   }
+  find: {
+    /** Searches the active tab. `newSearch` starts over; otherwise steps to the next/previous match. */
+    start(text: string, forward: boolean, newSearch: boolean): void
+    /** Clears the highlights; `focusPage` hands keyboard focus back to the page (closing the bar). */
+    stop(focusPage: boolean): void
+    onResult(listener: (result: FindResult) => void): () => void
+  }
+  /** Shortcuts from the app menu that the UI handles (focus the address bar, open find, ...). */
+  onCommand(listener: (command: UiCommand) => void): () => void
   capture: {
     /** Pops up the native capture menu at (x, y); resolves null if dismissed. */
     showMenu(x: number, y: number): Promise<CapturePreview | null>
@@ -94,6 +113,10 @@ export const IPC = {
   aiAsk: 'ai:ask',
   aiDelta: 'ai:delta',
   aiReset: 'ai:reset',
+  findStart: 'find:start',
+  findStop: 'find:stop',
+  findResult: 'find:result',
+  uiCommand: 'ui:command',
   captureMenu: 'capture:menu',
   captureSave: 'capture:save',
   captureCopy: 'capture:copy',

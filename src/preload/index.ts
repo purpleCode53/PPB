@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type BrowserApi, type TabsState } from '@shared/types'
+import { IPC, type BrowserApi, type FindResult, type TabsState, type UiCommand } from '@shared/types'
+
+/** Subscribes to a main-process channel; returns the unsubscribe function. */
+function listen<T>(channel: string, listener: (value: T) => void): () => void {
+  const handler = (_e: Electron.IpcRendererEvent, value: T): void => listener(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
 
 const api: BrowserApi = {
   tabs: {
@@ -30,6 +37,12 @@ const api: BrowserApi = {
     },
     reset: () => ipcRenderer.invoke(IPC.aiReset)
   },
+  find: {
+    start: (text, forward, newSearch) => ipcRenderer.send(IPC.findStart, text, forward, newSearch),
+    stop: (focusPage) => ipcRenderer.send(IPC.findStop, focusPage),
+    onResult: (listener) => listen<FindResult>(IPC.findResult, listener)
+  },
+  onCommand: (listener) => listen<UiCommand>(IPC.uiCommand, listener),
   capture: {
     showMenu: (x, y) => ipcRenderer.invoke(IPC.captureMenu, x, y),
     save: (id) => ipcRenderer.invoke(IPC.captureSave, id),
