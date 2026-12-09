@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC, type BrowserApi, type TabsState } from '@shared/types'
+
+const api: BrowserApi = {
+  tabs: {
+    create: (url) => ipcRenderer.invoke(IPC.tabsCreate, url),
+    close: (id) => ipcRenderer.invoke(IPC.tabsClose, id),
+    activate: (id) => ipcRenderer.invoke(IPC.tabsActivate, id),
+    navigate: (id, input) => ipcRenderer.invoke(IPC.tabsNavigate, id, input),
+    back: (id) => ipcRenderer.invoke(IPC.tabsBack, id),
+    forward: (id) => ipcRenderer.invoke(IPC.tabsForward, id),
+    reload: (id) => ipcRenderer.invoke(IPC.tabsReload, id),
+    getState: () => ipcRenderer.invoke(IPC.tabsGetState),
+    onState: (listener) => {
+      const handler = (_e: Electron.IpcRendererEvent, state: TabsState): void => listener(state)
+      ipcRenderer.on(IPC.tabsState, handler)
+      return () => ipcRenderer.removeListener(IPC.tabsState, handler)
+    }
+  },
+  layout: {
+    setContentBounds: (bounds) => ipcRenderer.send(IPC.layoutSetBounds, bounds)
+  },
+  ai: {
+    getPageContext: () => ipcRenderer.invoke(IPC.aiPageContext),
+    ask: (question) => ipcRenderer.invoke(IPC.aiAsk, question)
+  }
+}
+
+contextBridge.exposeInMainWorld('browser', api)
