@@ -1,5 +1,6 @@
 # dependencies / build output
-node_modules/
+# no trailing slash: also matches the node_modules symlink inside worktrees
+node_modules
 out/
 dist/
 
@@ -29,3 +30,6 @@ release/
 .idea/
 .vscode/
 *.swp
+
+# per-session Claude worktrees
+.claude/worktrees/

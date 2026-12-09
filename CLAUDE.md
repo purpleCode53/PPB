@@ -1,0 +1,29 @@
+# PPB
+
+Electron + React + TypeScript AI 브라우저. 실행·구조·설정은 README.md 참고.
+
+## 세션별 worktree 작업 (필수)
+
+이 저장소는 여러 Claude 세션이 동시에 작업한다. 서로의 변경을 덮어쓰지 않도록 **각 세션은 자기 git worktree에서만 파일을 수정한다.**
+
+1. **파일을 수정하기 전에** 현재 위치가 `.claude/worktrees/<이름>/` 안이 아니면 `EnterWorktree` 도구를 호출한다.
+   `name`은 작업 내용을 나타내는 짧은 이름(예: `newtab-prewarm`, `capture-shortcut`). 브랜치는 `worktree-<이름>`으로 생긴다.
+   - 읽기·질문 답변만 하는 세션은 worktree가 필요 없다.
+   - 메인 작업 폴더의 추적 파일 수정은 hook(`.claude/hooks/require-worktree.sh`)이 막는다. Bash로 우회해서 수정하지 않는다.
+2. worktree 안에서 준비:
+   - `node_modules`는 메인 폴더의 것이 자동으로 symlink된다. 의존성을 바꾸는 작업이면 symlink를 지우고 그 worktree에서 `npm install`.
+   - AI 기능을 개발 모드로 실행하려면 메인 폴더의 `.env`를 연결한다: `ln -s ../../../.env .env` (gitignore됨).
+3. 작업과 커밋은 worktree 브랜치에서 한다. `npm run typecheck`와 `npm run build`가 통과해야 한다.
+4. main에 반영하는 것은 **사용자가 요청할 때만** 한다:
+   ```bash
+   git rebase main                                   # worktree 안에서, 최신 main 위로
+   git -C <메인 폴더> merge --ff-only worktree-<이름>   # 메인 폴더의 main에 반영
+   ```
+   메인 폴더에 커밋되지 않은 변경이 있으면 멈추고 사용자에게 알린다. push도 사용자가 요청할 때만.
+5. 작업이 끝나고 반영까지 됐으면 `ExitWorktree`(`action: "remove"`)로 정리한다. 반영 전이면 `keep`.
+
+다른 세션과 같은 파일을 고칠 가능성이 있으면 `ListAgents`로 확인하고 `SendMessage`로 알린다.
+
+## 개인 정보
+
+개인 경로, 계정, API 키 같은 개인 AI 설정은 커밋하지 않는다. 사용자 설정은 OS 앱 데이터 폴더에 저장되고, 로컬 값은 `.env`(gitignore)에 둔다. 커밋 전에 diff를 확인한다.

@@ -1,0 +1,21 @@
+{
+  "worktree": {
+    "baseRef": "head",
+    "symlinkDirectories": ["node_modules"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/require-worktree.sh\"",
+            "timeout": 10,
+            "statusMessage": "worktree 확인 중"
+          }
+        ]
+      }
+    ]
+  }
+}
