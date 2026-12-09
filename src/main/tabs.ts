@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, WebContentsView, shell, type WebContents } from 'electron'
-import type { Bounds, PageContext, TabInfo, TabsState } from '@shared/types'
+import type { Bounds, LoadError, PageContext, TabInfo, TabsState } from '@shared/types'
 import { resolveInput } from './url'
 
 /** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
@@ -20,11 +20,14 @@ const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
 const MAX_PAGE_TEXT = 50_000
 const MAX_SELECTION = 10_000
+/** net::ERR_ABORTED: the load was stopped or replaced (user stop, new navigation); not a failure. */
+const ERR_ABORTED = -3
 
 interface Tab {
   id: number
   view: WebContentsView
   favicon?: string
+  loadError?: LoadError
 }
 
 export interface TabEvents {
@@ -71,6 +74,20 @@ export class TabManager extends EventEmitter<TabEvents> {
     wc.on('did-navigate', emit)
     wc.on('did-navigate-in-page', emit)
     wc.on('page-title-updated', emit)
+    // A new document starts clean: drop the last page's error screen and icon.
+    wc.on('did-start-navigation', (details) => {
+      if (!details.isMainFrame || details.isSameDocument) return
+      if (tab.loadError || tab.favicon) {
+        tab.loadError = undefined
+        tab.favicon = undefined
+        emit()
+      }
+    })
+    wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+      if (!isMainFrame || code === ERR_ABORTED) return
+      tab.loadError = { code, description, url }
+      emit()
+    })
     wc.on('page-favicon-updated', (_e, favicons) => {
       tab.favicon = favicons[0]
       emit()
@@ -163,7 +180,11 @@ export class TabManager extends EventEmitter<TabEvents> {
   }
 
   reload(id: number): void {
-    this.tabs.get(id)?.view.webContents.reload()
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    // After a failed load, reload the address that failed rather than Chromium's error document.
+    if (tab.loadError) void tab.view.webContents.loadURL(tab.loadError.url)
+    else tab.view.webContents.reload()
   }
 
   /** Reload bypassing the cache (Cmd+Shift+R). */
@@ -261,13 +282,14 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   private toInfo(tab: Tab): TabInfo {
     const wc = tab.view.webContents
-    const isNewTab = isNewTabUrl(wc.getURL()) || wc.getURL() === ''
+    const isNewTab = !tab.loadError && (isNewTabUrl(wc.getURL()) || wc.getURL() === '')
     return {
       id: tab.id,
-      url: isNewTab ? '' : wc.getURL(),
+      url: isNewTab ? '' : (tab.loadError?.url ?? wc.getURL()),
       title: isNewTab ? '새 탭' : wc.getTitle() || wc.getURL(),
       isNewTab,
       favicon: tab.favicon,
+      loadError: tab.loadError,
       isLoading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward()

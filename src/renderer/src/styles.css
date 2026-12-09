@@ -90,6 +90,10 @@ button {
   height: 16px;
 }
 
+.tab-icon-default {
+  color: var(--text-dim);
+}
+
 .spinner {
   border: 2px solid var(--border);
   border-top-color: var(--accent);
@@ -199,6 +203,68 @@ button {
   background: #fff;
 }
 
+/* Load failure: the page view is hidden, so this fills the content area. */
+.load-error {
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  padding: 18vh 24px 24px;
+  background: var(--bg);
+}
+
+.load-error-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 480px;
+  text-align: center;
+}
+
+.load-error-icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 16px;
+  color: var(--text-dim);
+}
+
+.load-error h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.load-error-url {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.load-error-code {
+  margin: 6px 0 24px;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-dim);
+}
+
+.load-error-retry {
+  height: 34px;
+  padding: 0 18px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+}
+
+.load-error-retry:hover {
+  filter: brightness(0.95);
+}
+
+.load-error-retry:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
 /*
  * The page view (native, drawn above HTML) is resized once per toggle: resizing it every frame
  * makes the page re-layout every frame, which stutters on real sites. Only the panel's own
@@ -215,7 +281,24 @@ button {
   width: 380px;
 }
 
-.sidebar-slot.open > .capture-status {
+.sidebar-slot.open > .sidebar {
+  animation: sidebar-in 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes sidebar-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-slot.open > .sidebar {
+    animation: none;
+  }
+}
+
+.capture-status {
   max-width: 420px;
   overflow: hidden;
   white-space: nowrap;
@@ -747,6 +830,7 @@ button {
 
 .composer textarea:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .composer-send {

@@ -1,4 +1,5 @@
 import type { TabsState } from '@shared/types'
+import { TabIcon } from './TabIcon'
 
 export function TabBar({ state }: { state: TabsState }): React.JSX.Element {
   const api = window.browser.tabs
@@ -12,13 +13,7 @@ export function TabBar({ state }: { state: TabsState }): React.JSX.Element {
           onAuxClick={(e) => e.button === 1 && void api.close(tab.id)}
           title={tab.title}
         >
-          {tab.isLoading ? (
-            <span className="tab-icon spinner" />
-          ) : tab.favicon ? (
-            <img className="tab-icon" src={tab.favicon} alt="" />
-          ) : (
-            <span className="tab-icon" />
-          )}
+          <TabIcon favicon={tab.favicon} loading={tab.isLoading} />
           <span className="tab-title">{tab.title}</span>
           <button
             className="tab-close"

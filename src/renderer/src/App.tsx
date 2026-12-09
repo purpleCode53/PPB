@@ -4,6 +4,7 @@ import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
 import { AiSidebar } from './components/AiSidebar'
 import { CapturePreview } from './components/CapturePreview'
+import { LoadErrorView } from './components/LoadErrorView'
 import { FindBar } from './components/FindBar'
 
 export function App(): React.JSX.Element {
@@ -50,13 +51,17 @@ export function App(): React.JSX.Element {
     closeFind()
   }, [state.activeId, closeFind])
 
+  const active = state.tabs.find((t) => t.id === state.activeId) ?? null
+  const loadError = active?.loadError ?? null
+  // The native page view is drawn above all HTML; shrink it away while HTML must show there.
+  const hidePage = previewOpen || loadError !== null
+
   // The page itself is a native WebContentsView; keep it aligned with the empty content area.
   useLayoutEffect(() => {
     const el = contentRef.current
     if (!el) return
     const report = (): void => {
-      // The native page view is drawn above all HTML; shrink it away while the preview is up.
-      if (previewOpen) {
+      if (hidePage) {
         window.browser.layout.setContentBounds({ x: 0, y: 0, width: 0, height: 0 })
         return
       }
@@ -76,7 +81,7 @@ export function App(): React.JSX.Element {
       observer.disconnect()
       window.removeEventListener('resize', report)
     }
-  }, [previewOpen])
+  }, [hidePage])
 
   const closePreview = useCallback(() => {
     setPreview((current) => {
@@ -84,8 +89,6 @@ export function App(): React.JSX.Element {
       return null
     })
   }, [])
-
-  const active = state.tabs.find((t) => t.id === state.activeId) ?? null
 
   return (
     <div className="app">
@@ -98,7 +101,15 @@ export function App(): React.JSX.Element {
       />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       <div className="main">
-        <div className="content" ref={contentRef} />
+        <div className="content" ref={contentRef}>
+          {loadError && active && (
+            <LoadErrorView
+              key={`${active.id}:${loadError.url}`}
+              error={loadError}
+              onRetry={() => void window.browser.tabs.reload(active.id)}
+            />
+          )}
+        </div>
         {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
         <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
           <AiSidebar tab={active} />

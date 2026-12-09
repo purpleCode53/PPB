@@ -3,11 +3,21 @@ export interface TabInfo {
   url: string
   title: string
   favicon?: string
+  /** Set while the main frame failed to load; the UI shows an error screen instead of the page. */
+  loadError?: LoadError
   /** Showing the built-in new-tab page (address bar stays empty). */
   isNewTab: boolean
   isLoading: boolean
   canGoBack: boolean
   canGoForward: boolean
+}
+
+export interface LoadError {
+  /** Chromium net error code, e.g. -105. */
+  code: number
+  /** Chromium's error name, e.g. ERR_NAME_NOT_RESOLVED. */
+  description: string
+  url: string
 }
 
 export interface TabsState {

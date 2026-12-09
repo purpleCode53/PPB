@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AiAgentId, AiAgentInfo, AiEvent, TabInfo } from '@shared/types'
 import { Markdown } from './Markdown'
+import { Favicon } from './TabIcon'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
@@ -326,7 +327,11 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
                 : '페이지 없이 질문합니다 (클릭하면 포함)'
             }
           >
-            {tab.favicon ? <img src={tab.favicon} alt="" /> : <span className="chip-globe">◎</span>}
+            {tab.favicon ? (
+              <Favicon key={tab.favicon} src={tab.favicon} fallback={<span className="chip-globe">◎</span>} />
+            ) : (
+              <span className="chip-globe">◎</span>
+            )}
             <span className="chip-title">{tab.title || tab.url}</span>
             <span className="chip-x">{includePage ? '×' : '+'}</span>
           </button>
