@@ -66,7 +66,15 @@ function createWindow(): void {
 
 function registerIpc(): void {
   ipcMain.handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
-  ipcMain.handle(IPC.tabsClose, (_e, id: number) => tabs?.close(id))
+  ipcMain.handle(IPC.tabsClose, (e, id: number) => {
+    // Like Chrome (and Cmd+W in menu.ts), closing the last tab closes the window.
+    const state = tabs?.getState()
+    if (state && state.tabs.length <= 1 && state.tabs.some((t) => t.id === id)) {
+      BrowserWindow.fromWebContents(e.sender)?.close()
+      return
+    }
+    tabs?.close(id)
+  })
   ipcMain.handle(IPC.tabsActivate, (_e, id: number) => tabs?.activate(id))
   ipcMain.handle(IPC.tabsNavigate, (_e, id: number, input: string) => tabs?.navigate(id, input))
   ipcMain.handle(IPC.tabsBack, (_e, id: number) => tabs?.back(id))
