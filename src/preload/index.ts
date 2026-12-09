@@ -48,6 +48,7 @@ const api: BrowserApi = {
   onCommand: (listener) => listen<UiCommand>(IPC.uiCommand, listener),
   capture: {
     showMenu: (x, y) => ipcRenderer.invoke(IPC.captureMenu, x, y),
+    onStarted: (listener) => listen<void>(IPC.captureStarted, () => listener()),
     save: (id) => ipcRenderer.invoke(IPC.captureSave, id),
     copy: (id) => ipcRenderer.invoke(IPC.captureCopy, id),
     discard: (id) => ipcRenderer.invoke(IPC.captureDiscard, id),
