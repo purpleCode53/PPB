@@ -85,11 +85,11 @@ export class CodexCliProvider implements AiProvider {
 
   constructor(private readonly options: CliAgentOptions) {}
 
-  async ask({ question, page, onEvent }: AskRequest): Promise<AskResult> {
+  async ask({ question, pages, activeTabId, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
     const threadId = await this.ensureThread()
     if (this.pending) throw new Error(BUSY)
-    const text = this.turns.build(question, page)
+    const text = this.turns.build(question, pages, activeTabId)
     return new Promise<AskResult>((resolve, reject) => {
       const pending: Pending = { threadId, resolve, reject, onEvent, stopped: false }
       this.pending = pending

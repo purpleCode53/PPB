@@ -1,7 +1,15 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, shell } from 'electron'
-import { IPC, type AskOptions, type Bounds, type CaptureMode, type CapturePreview } from '@shared/types'
-import { TabManager } from './tabs'
+import {
+  IPC,
+  MAX_ASK_TABS,
+  type AskOptions,
+  type Bounds,
+  type CaptureMode,
+  type CapturePreview,
+  type PageContext
+} from '@shared/types'
+import { MAX_TABS_TEXT, TabManager } from './tabs'
 import { createAiProvider, listAgents, type AiProvider } from './ai'
 import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
@@ -15,6 +23,8 @@ installSecurityGuards()
 let tabs: TabManager | null = null
 let automation: Automation | null = null
 let ai: AiProvider | null = null
+/** Set while a question's tabs are being read; calling it abandons that question. */
+let cancelGather: (() => void) | null = null
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -93,18 +103,46 @@ function registerIpc(): void {
       if (!automation) throw new Error('브라우저 창이 없습니다.')
       return automation.browserMcp()
     })
-    const page = options.includePage === false ? null : ((await tabs?.getActivePageContext()) ?? null)
+    const activeId = tabs?.activeTabId ?? null
+    const ids: number[] = []
+    if (options.includePage !== false && activeId !== null) ids.push(activeId)
+    // Ids come from the renderer: take integers only; unknown ids are dropped by getPageContext.
+    const extra = Array.isArray(options.tabIds) ? options.tabIds.filter((id) => Number.isInteger(id)) : []
+    for (const id of extra) if (!ids.includes(id)) ids.push(id)
+    const chosen = ids.slice(0, MAX_ASK_TABS)
+    const budget = Math.floor(MAX_TABS_TEXT / Math.max(chosen.length, 1))
+    // Reading the tabs comes before the agent has anything to stop, so ■/Esc (and 새 대화) cancel it here.
+    const cancelled = new Promise<'cancelled'>((resolve) => {
+      cancelGather = () => resolve('cancelled')
+    })
+    const gathered = await Promise.race([
+      Promise.all(chosen.map((id) => tabs?.getPageContext(id, budget))),
+      cancelled
+    ]).finally(() => {
+      cancelGather = null
+    })
+    if (gathered === 'cancelled') return { stopped: true }
+    const pages = gathered.filter((p): p is PageContext => !!p)
+    // The selection belongs to the tab the user is looking at; leftovers in other tabs would confuse.
+    for (const p of pages) if (p.tabId !== activeId) delete p.selection
     return ai.ask({
       question,
       agent: options.agent,
-      page,
+      pages,
+      activeTabId: activeId,
       onEvent: (event) => {
         if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
       }
     })
   })
-  handle(IPC.aiStop, () => ai?.stop())
-  handle(IPC.aiReset, () => ai?.reset())
+  handle(IPC.aiStop, () => {
+    cancelGather?.()
+    ai?.stop()
+  })
+  handle(IPC.aiReset, () => {
+    cancelGather?.()
+    ai?.reset()
+  })
   on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
     const id = tabs?.activeTabId
     if (id != null) tabs?.find(id, text, forward, newSearch)

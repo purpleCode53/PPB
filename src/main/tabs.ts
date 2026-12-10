@@ -23,6 +23,10 @@ const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
 const MAX_PAGE_TEXT = 50_000
 const MAX_SELECTION = 10_000
+/** Page text for one question when several tabs go with it, split evenly between them. */
+export const MAX_TABS_TEXT = 120_000
+/** How long reading one tab's text may take before it is sent as "still loading". */
+const PAGE_READ_TIMEOUT_MS = 2500
 /** Every tab's page runs with these; popups created by Electron get them too. */
 const TAB_WEB_PREFERENCES = { sandbox: true, contextIsolation: true, nodeIntegration: false } as const
 /** URLs a page-created popup may start at (`window.open('', name)` opens about:blank first). */
@@ -273,26 +277,51 @@ export class TabManager extends EventEmitter<TabEvents> {
   }
 
   /** Text snapshot of the active page, used as context for AI features. */
-  async getActivePageContext(): Promise<PageContext | null> {
-    const tab = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
+  getActivePageContext(): Promise<PageContext | null> {
+    return this.activeId !== null ? this.getPageContext(this.activeId) : Promise.resolve(null)
+  }
+
+  /**
+   * Text snapshot of one tab (URL, title, text, selection), or null for a new-tab page or an
+   * unknown id. `maxText` lets several tabs sent with one question share a budget.
+   */
+  async getPageContext(id: number, maxText = MAX_PAGE_TEXT): Promise<PageContext | null> {
+    const tab = this.tabs.get(id)
     if (!tab) return null
     const wc = tab.view.webContents
     if (isNewTabUrl(wc.getURL())) return null
     let text = ''
     let selection = ''
+    let loading = false
+    // executeJavaScript waits for a page that is still loading to finish, which can be never
+    // (a server that doesn't answer). Give up after a moment and send the URL and title only.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), PAGE_READ_TIMEOUT_MS)
+    })
     try {
-      ;[text, selection] = await wc.executeJavaScript(
-        '[document.body ? document.body.innerText : "", String(getSelection() ?? "")]',
-        true
-      )
+      const result = await Promise.race([
+        wc.executeJavaScript(
+          '[document.body ? document.body.innerText : "", String(getSelection() ?? "")]',
+          true
+        ) as Promise<[string, string]>,
+        timedOut
+      ])
+      if (result === 'timeout') loading = true
+      else [text, selection] = result
     } catch {
       // Pages like chrome error pages may refuse script execution.
+    } finally {
+      clearTimeout(timer)
     }
+    if (wc.isDestroyed()) return null
     return {
+      tabId: id,
       url: wc.getURL(),
       title: wc.getTitle(),
-      text: String(text).slice(0, MAX_PAGE_TEXT),
-      selection: String(selection).trim().slice(0, MAX_SELECTION) || undefined
+      text: String(text).slice(0, Math.min(maxText, MAX_PAGE_TEXT)),
+      selection: String(selection).trim().slice(0, MAX_SELECTION) || undefined,
+      loading: loading || undefined
     }
   }
 

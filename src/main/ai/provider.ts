@@ -7,8 +7,13 @@ export interface AskRequest {
   question: string
   /** Which CLI answers. Providers for a single agent ignore it. */
   agent?: AiAgentId
-  /** The active tab, or null when there is none or the user left it out. */
-  page: PageContext | null
+  /**
+   * Tabs sent with the question: the active tab first (unless the user left it out), then the
+   * tabs the user added. Empty when no page goes with it.
+   */
+  pages: PageContext[]
+  /** The tab the user is looking at, so the prompt can mark it among several. */
+  activeTabId?: number | null
   /** Everything the agent does while answering: text, reasoning, tool calls. */
   onEvent: (event: AiEvent) => void
 }
