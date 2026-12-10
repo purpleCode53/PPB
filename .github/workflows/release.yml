@@ -1,0 +1,128 @@
+name: Package PPB
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ppb-package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request' || (github.event.created && !github.event.deleted && !github.event.forced)
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+      tag_object: ${{ steps.source.outputs.tag_object }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        name: Validate source and version
+        shell: bash
+        run: |
+          commit=$(git rev-parse HEAD)
+          version=$(node -p 'require("./package.json").version')
+          node <<'NODE'
+          const pkg = require('./package.json')
+          const lock = require('./package-lock.json')
+          if (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(pkg.version) ||
+              pkg.version !== lock.version || pkg.version !== lock.packages[''].version) {
+            throw new Error('Expected matching stable SemVer in package.json and package-lock.json')
+          }
+          NODE
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF" == "refs/tags/v$version" ]] || {
+              echo 'The version tag must match both package manifests.' >&2
+              exit 1
+            }
+            tag_object=$(git rev-parse "$GITHUB_REF")
+            [[ "$(git rev-parse "$GITHUB_REF^{commit}")" == "$commit" ]] || {
+              echo 'The tag does not resolve to the event commit.' >&2
+              exit 1
+            }
+            # Search the full first-parent history without an early pipe exit.
+            git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$commit" >/dev/null || {
+              echo 'Tag a commit on the main integration history.' >&2
+              exit 1
+            }
+            echo "tag_object=$tag_object" >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: validate
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS arm64
+            runner: macos-15
+            script: dist:mac
+            artifact: mac-arm64
+            file: PPB-${{ needs.validate.outputs.version }}-arm64.dmg
+          - platform: Windows x64
+            runner: windows-2025
+            script: dist:win
+            artifact: windows-x64
+            file: PPB-${{ needs.validate.outputs.version }}-setup.exe
+          - platform: Linux x64
+            runner: ubuntu-24.04
+            script: dist:linux
+            artifact: linux-x64
+            file: PPB-${{ needs.validate.outputs.version }}.AppImage
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run ${{ matrix.script }} -- --publish never
+      - name: Check installer
+        shell: bash
+        run: test -s 'release/${{ needs.validate.outputs.version }}/${{ matrix.file }}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/${{ needs.validate.outputs.version }}/${{ matrix.file }}
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [validate, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: installers
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          TAG_OBJECT: ${{ needs.validate.outputs.tag_object }}
+        run: bash .github/scripts/publish-release.sh
