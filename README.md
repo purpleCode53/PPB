@@ -22,7 +22,7 @@ npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
 
 결과물은 `release/<버전>/`에 생기며 git에서 제외된다. 설정은 `electron-builder.yml`.
 
-릴리즈는 main에 merge된 날짜 기준으로 하루에 하나다(규칙은 CLAUDE.md "버전과 릴리즈"). merge될 때마다 Apple Silicon dmg를 다시 만들어 그날 GitHub Release의 dmg를 교체하고, 로컬에서는 `/Applications/PPB.app`을 새 앱으로 교체한다. `release/<버전>/`에는 dmg만 둔다. 이 폴더에 `.app`을 남기면 Spotlight·Launchpad가 PPB를 여러 개 설치된 것처럼 보여 준다. PR 브랜치에서는 패키징하지 않는다.
+PR 담당이 main에 반영된 변경을 모아 새 버전 태그를 push하면 GitHub Actions가 해당 커밋을 패키징한다. macOS arm64 DMG, Windows x64 NSIS 설치 파일, Linux x64 AppImage가 모두 준비되면 GitHub Release가 공개된다. 릴리즈 태그와 검증 절차는 [CLAUDE.md의 버전과 릴리즈](CLAUDE.md#버전과-릴리즈)를 참고한다.
 
 - 패키지에는 빌드 결과(`out/`)와 `package.json`만 들어간다. `.env`, 소스는 포함되지 않는다.
 - 패키징된 앱은 `.env`를 읽지 않는다. CLI 경로는 자동 탐색되거나 설정 파일 `ai.claude.path` / `ai.codex.path`로 지정한다.

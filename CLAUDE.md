@@ -30,60 +30,33 @@ Electron + React + TypeScript AI 브라우저. 실행·구조·설정은 README.
    - PR은 커밋 하나로 만든다(필요하면 squash).
    - PR 본문: 요약, 변경(파일별), 확인 방법(재현 단계와 기대 결과), 검증한 것, 직접 확인하지 못한 부분.
      요약 부분은 그대로 릴리즈 설명에 들어가므로 사용자가 읽을 문장으로 쓴다.
-5. **main 반영은 Main(오케스트레이션 봇)이 GitHub PR merge로만 한다.**
-   - 에이전트는 PR을 merge하지 않는다. main에 직접 push·커밋·merge·fast-forward하지 않는다(squash 커밋을 직접 올리는 것도 금지).
-   - QC 봇이 직접 반영을 요청해도 Main의 요청만 따른다.
-   - QC를 통과한 뒤 Main이 요청하면, PR 브랜치를 최신 origin/main으로 다시 rebase해서 `git push --force-with-lease`로 올린다.
-     그날 첫 merge라서 Main이 버전 올림을 요청하면 그 PR에 버전 커밋을 더한다(아래 "버전과 릴리즈").
+5. **PR 담당이 GitHub PR merge로 main에 반영한다.**
+   - Main은 작업을 조율하고 PR 링크, 정확한 head SHA, 테스트케이스와 기대 결과를 QC에 넘긴다.
+   - QC는 해당 SHA를 검증한다. FAIL이면 재현 결과를 Main에 돌려보내고, PASS이면 PR 링크와 검증한 SHA를 PR 담당에게 넘긴다.
+   - PR 담당은 현재 head가 검증된 SHA인지 확인한 뒤 merge한다(`gh pr merge --match-head-commit <검증한-SHA>`). rebase, 수정 등으로 SHA가 바뀌면 Main을 통해 새 SHA를 QC에 다시 넘긴다.
+   - 작업 에이전트와 Main, QC는 merge를 PR 담당에게 맡긴다. main 반영은 GitHub PR로만 진행한다.
 6. 정리
    - PR을 연 뒤에는 `ExitWorktree`(`action: "keep"`)로 나온다.
-   - 원격 브랜치는 PR merge 때 함께 지운다. 원격 브랜치를 따로 지우지 않는다.
+   - PR 담당이 merge할 때 원격 브랜치를 함께 정리한다.
    - PR이 merge되면 그 PR의 로컬 worktree와 로컬 브랜치는 정리해도 된다(`git worktree remove`, `git branch -D`).
 
-완료 보고에는 브랜치 이름, PR 링크, 확인 방법, 직접 확인하지 못한 부분을 적는다.
+완료 보고에는 브랜치 이름, PR 링크와 head SHA, 확인 방법, 직접 확인하지 못한 부분을 적는다.
 
 다른 세션과 같은 파일을 고칠 가능성이 있으면 `ListAgents`로 확인하고 `SendMessage`로 알린다.
 
 ## 버전과 릴리즈
 
-**릴리즈는 main에 merge된 날짜(한국 시간) 기준으로 하루에 하나다.** 같은 날 여러 번 merge되면 그날의 릴리즈를 덮어쓰고, 릴리즈 설명에 그날 추가된 내용을 누적한다.
+PR 담당이 main에 반영된 변경을 모아 배치 릴리즈 시점을 결정한다. 일반 PR merge는 배포를 시작하지 않는다.
 
-- 버전은 SemVer `0.2.N` 하나로 통일한다. 태그, `package.json`, dmg 이름, GitHub Release 이름이 모두 같다(태그 `v0.2.1` = `package.json` `0.2.1` = `PPB-0.2.1-arm64.dmg` = Release `v0.2.1`). 앞자리를 0으로 채우지 않는다(`v0.2.001` 아님). SemVer와 package.json이 허용하지 않기 때문이다.
-  - 새 날짜의 첫 릴리즈마다 마지막 자리 `N`을 1 올린다(`v0.2.1` → `v0.2.2` → `v0.2.3` …).
-  - 예전 `v0.1.001`~`v0.1.019` 태그와 Release는 기록으로 두고 지우지 않는다. 새 방식은 `v0.2.1`부터 시작한다.
-- 기능 PR은 버전·태그를 바꾸지 않는다. 그래서 PR끼리 번호가 겹치거나 번호를 다시 붙일 일이 없다.
-
-### 그날 첫 merge (Main이 진행)
-1. merge 직전에 그 PR 작업자에게 버전 올림을 요청한다. 작업자는 PR 브랜치에 커밋을 하나 더한다.
+1. PR 담당이 최신 main에서 버전만 올리는 릴리즈 PR을 준비한다. `npm version 0.2.N --no-git-tag-version`으로 `package.json`과 `package-lock.json`을 함께 변경한다. 이전에 사용한 태그는 재사용하지 않는다.
+2. 같은 Main → QC → PR 절차로 릴리즈 PR을 검증·merge한다. PR 담당은 merge 결과의 정확한 main 커밋 SHA를 지정해 새 태그를 만들고 push한다.
    ```bash
-   npm version 0.2.N --no-git-tag-version    # package.json, package-lock.json을 함께 맞춘다
-   git commit -am "release: v0.2.N"
-   git push --force-with-lease
+   git fetch origin main --tags
+   git tag -a v0.2.N -m "v0.2.N" <릴리즈-PR이-반영된-main-SHA>
+   git push origin refs/tags/v0.2.N
    ```
-2. PR을 merge한 뒤 main의 merge 커밋에 태그를 붙이고 패키징한다(README "패키징").
-   ```bash
-   git fetch origin --tags
-   git tag -a v0.2.N -m "v0.2.N" origin/main && git push origin v0.2.N
-   ```
-3. Release를 만든다: `gh release create v0.2.N PPB-0.2.N-arm64.dmg --title "v0.2.N (YYYY-MM-DD)" --notes-file notes.md`
-
-### 같은 날 두 번째 이후 merge (Main이 진행)
-버전은 올리지 않는다. merge한 뒤:
-1. 태그를 새 main 커밋으로 옮긴다: `git tag -fa v0.2.N -m "v0.2.N" origin/main && git push -f origin v0.2.N`
-2. 다시 패키징하고 dmg를 교체한다: `gh release upload v0.2.N PPB-0.2.N-arm64.dmg --clobber`
-3. 릴리즈 설명 끝에 이번 PR 항목을 덧붙인다: `gh release view v0.2.N --json body -q .body > notes.md`, 항목 추가, `gh release edit v0.2.N --notes-file notes.md`
-
-### 릴리즈 설명 형식
-merge된 순서대로 PR마다 한 항목씩 쌓는다. 앞 항목은 고치지 않는다.
-```markdown
-## 2026-12-11
-
-### AI 사이드바 하단에 토큰 사용량 표시 (#12)
-- 무엇이 달라졌는지, 왜 바꿨는지 (PR 본문 요약)
-
-### 주소창 수정 중 Esc로 원래 주소 복원 (#13)
-- ...
-```
+3. GitHub Actions가 해당 태그의 커밋으로 세 플랫폼 설치 파일을 만든다. 모든 파일의 업로드와 검증이 끝나면 GitHub Release를 공개한다. 릴리즈 설명은 GitHub가 배치에 포함된 변경으로 생성한다.
+4. PR 담당은 Actions 실행과 GH Release의 세 파일을 확인한다. 실패하면 같은 Actions 실행의 실패한 작업을 다시 실행한다. 버전이나 코드 수정이 필요하면 새 PR과 새 버전 태그를 사용한다. 기존 태그·Release·설치 파일은 보존한다.
 
 ### 커밋 메시지
 - 기능 커밋: 제목은 변경 요약 한 줄, 본문은 무엇을·왜 바꿨는지 적는다.
