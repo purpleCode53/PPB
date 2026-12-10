@@ -190,6 +190,13 @@ export interface AskResult {
   stopped: boolean
 }
 
+/** A saved AI-panel command: typing `/name` in the composer expands to `prompt`. */
+export interface SavedCommand {
+  /** Without the leading slash; no spaces; unique (case-insensitive). */
+  name: string
+  prompt: string
+}
+
 export interface BrowserApi {
   tabs: {
     create(url?: string): Promise<number>
@@ -254,6 +261,11 @@ export interface BrowserApi {
     /** The saved logins changed (saved, removed, ...). */
     onChanged(listener: () => void): () => void
   }
+  commands: {
+    list(): Promise<SavedCommand[]>
+    /** Replaces the whole list; rejects with a readable message when a name is empty or taken. */
+    save(commands: SavedCommand[]): Promise<SavedCommand[]>
+  }
   capture: {
     /** Pops up the native capture menu at (x, y); resolves null if dismissed. */
     showMenu(x: number, y: number): Promise<CapturePreview | null>
@@ -282,6 +294,8 @@ export const IPC = {
   pwTabQuery: 'pw-tab:query',
   pwTabFill: 'pw-tab:fill',
   pwTabSubmitted: 'pw-tab:submitted',
+  commandsList: 'commands:list',
+  commandsSave: 'commands:save',
   tabsCreate: 'tabs:create',
   tabsClose: 'tabs:close',
   tabsActivate: 'tabs:activate',

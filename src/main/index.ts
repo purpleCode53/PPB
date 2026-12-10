@@ -15,6 +15,7 @@ import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { registerPasswordIpc } from './passwords'
+import { registerCommandsIpc } from './commands'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
@@ -105,6 +106,7 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
+  registerCommandsIpc()
   handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
   handle(IPC.tabsClose, (e, id: number) => {
     // Pinned tabs are closed only from the tab menu (unpin first), so a stray click can't lose them.

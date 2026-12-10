@@ -74,6 +74,10 @@ const api: BrowserApi = {
     onOffer: (listener) => listen<PasswordOffer>(IPC.pwOffer, listener),
     onChanged: (listener) => listen<void>(IPC.pwChanged, listener)
   },
+  commands: {
+    list: () => ipcRenderer.invoke(IPC.commandsList),
+    save: (commands) => ipcRenderer.invoke(IPC.commandsSave, commands)
+  },
   capture: {
     showMenu: (x, y) => ipcRenderer.invoke(IPC.captureMenu, x, y),
     onStarted: (listener) => listen<void>(IPC.captureStarted, () => listener()),

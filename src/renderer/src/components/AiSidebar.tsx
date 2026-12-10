@@ -3,6 +3,7 @@ import { MAX_ASK_TABS, type AiAgentId, type AiAgentInfo, type AiEvent, type AiUs
 import { Markdown } from './Markdown'
 import { Favicon } from './TabIcon'
 import { UsageBar } from './UsageBar'
+import { useSlashCommands } from './SlashCommands'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
@@ -158,6 +159,7 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
   /** Follow the bottom only while the user hasn't scrolled up to read. */
   const stickRef = useRef(true)
 
+  const slash = useSlashCommands(input, setInput, inputRef)
   const messages = histories[agentId] ?? []
   const current = agents.find((a) => a.id === agentId)
   const pending = pendingAgent !== null
@@ -340,6 +342,9 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
             </button>
           ))}
         </div>
+        <button className="sidebar-commands" onClick={slash.openManager} title="저장된 / 명령 관리">
+          / 명령
+        </button>
         <button className="sidebar-new" onClick={() => void newChat()} title="새 대화 (모든 에이전트)">
           새 대화
         </button>
@@ -475,11 +480,13 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
           )}
         </div>
         <div className="composer-box">
+          {slash.menu}
           <textarea
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
+              if (slash.handleKey(e)) return
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 void send()
@@ -509,6 +516,7 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
         </div>
       </form>
       <UsageBar usage={usage[agentId]} />
+      {slash.manager}
     </aside>
   )
 }
