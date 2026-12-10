@@ -14,8 +14,9 @@ import { createAiProvider, listAgents, type AiProvider } from './ai'
 import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
+import { registerPasswordIpc } from './passwords'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
-import { guardUiWindow, handle, installSecurityGuards, on } from './security'
+import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
 
 loadDevEnv()
@@ -307,6 +308,8 @@ app.whenReady().then(() => {
   })
   buildAppMenu({ getTabs: () => tabs, createWindow, toggleBookmark })
   registerIpc()
+  setTabResolver((contents) => tabs?.idOf(contents))
+  registerPasswordIpc()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

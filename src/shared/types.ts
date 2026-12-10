@@ -73,7 +73,39 @@ export interface FindResult {
 }
 
 /** Commands the app menu's shortcuts hand to the UI renderer. */
-export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous' | 'tab-overview'
+export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous' | 'tab-overview' | 'passwords'
+
+/** A saved login as the UI sees it. The password itself only leaves the main process on request. */
+export interface SavedLogin {
+  id: string
+  /** `https://example.com`: logins are only offered on this exact origin. */
+  origin: string
+  username: string
+  createdAt: number
+  /** Last time it was filled into a page; 0 if never. */
+  lastUsedAt: number
+}
+
+/** "Save this password?" offer for a login just submitted in a tab. */
+export interface PasswordOffer {
+  /** Opaque id for answering; the password stays in the main process. */
+  id: string
+  tabId: number
+  origin: string
+  username: string
+  /** True when a login with this username exists and only the password changed. */
+  update: boolean
+}
+
+export type PasswordOfferAnswer = 'save' | 'never' | 'dismiss'
+
+export interface PasswordList {
+  logins: SavedLogin[]
+  /** Sites the user chose never to save passwords for. */
+  neverSave: string[]
+  /** False when the OS keychain can't encrypt (then nothing is saved). */
+  available: boolean
+}
 
 /** A small snapshot of one tab, for the all-tabs overview. */
 export interface TabThumbnail {
@@ -208,6 +240,20 @@ export interface BrowserApi {
   }
   /** Shortcuts from the app menu that the UI handles (focus the address bar, open find, ...). */
   onCommand(listener: (command: UiCommand) => void): () => void
+  passwords: {
+    list(): Promise<PasswordList>
+    /** Returns the password after the OS confirms it's the user (Touch ID where available); null if refused. */
+    reveal(id: string): Promise<string | null>
+    /** Copies the password to the clipboard after the same check; false if refused. */
+    copy(id: string): Promise<boolean>
+    remove(id: string): Promise<void>
+    removeNeverSave(origin: string): Promise<void>
+    answerOffer(id: string, answer: PasswordOfferAnswer): Promise<void>
+    /** A login was submitted that isn't saved yet (or its password changed). */
+    onOffer(listener: (offer: PasswordOffer) => void): () => void
+    /** The saved logins changed (saved, removed, ...). */
+    onChanged(listener: () => void): () => void
+  }
   capture: {
     /** Pops up the native capture menu at (x, y); resolves null if dismissed. */
     showMenu(x: number, y: number): Promise<CapturePreview | null>
@@ -224,6 +270,18 @@ export interface BrowserApi {
 }
 
 export const IPC = {
+  pwList: 'pw:list',
+  pwReveal: 'pw:reveal',
+  pwCopy: 'pw:copy',
+  pwRemove: 'pw:remove',
+  pwRemoveNeverSave: 'pw:remove-never-save',
+  pwAnswerOffer: 'pw:answer-offer',
+  pwOffer: 'pw:offer',
+  pwChanged: 'pw:changed',
+  /** Tab preload -> main. Never handled for the UI. */
+  pwTabQuery: 'pw-tab:query',
+  pwTabFill: 'pw-tab:fill',
+  pwTabSubmitted: 'pw-tab:submitted',
   tabsCreate: 'tabs:create',
   tabsClose: 'tabs:close',
   tabsActivate: 'tabs:activate',

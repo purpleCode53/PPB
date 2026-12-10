@@ -17,7 +17,22 @@ export default defineConfig({
       }
     }
   },
-  preload: { resolve: { alias: shared } },
+  preload: {
+    resolve: { alias: shared },
+    build: {
+      // Sandboxed preloads can't load other files, so each entry must be one standalone bundle
+      // (no shared chunk between index and tab).
+      isolatedEntries: true,
+      rollupOptions: {
+        input: {
+          // UI window API (window.browser).
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          // Web pages in tabs: login-form handling only, nothing exposed to the page.
+          tab: resolve(__dirname, 'src/preload/tab.ts')
+        }
+      }
+    }
+  },
   renderer: {
     resolve: { alias: shared },
     plugins: [react()],
