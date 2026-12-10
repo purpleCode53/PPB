@@ -85,7 +85,7 @@ export class CodexCliProvider implements AiProvider {
 
   constructor(private readonly options: CliAgentOptions) {}
 
-  async ask({ question, pages, activeTabId, onEvent }: AskRequest): Promise<AskResult> {
+  async ask({ question, pages, activeTabId, images, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
     const threadId = await this.ensureThread()
     if (this.pending) throw new Error(BUSY)
@@ -93,7 +93,12 @@ export class CodexCliProvider implements AiProvider {
     return new Promise<AskResult>((resolve, reject) => {
       const pending: Pending = { threadId, resolve, reject, onEvent, stopped: false }
       this.pending = pending
-      this.request('turn/start', { threadId, input: [{ type: 'text', text }] }).then(
+      // app-server UserInput: images as data URLs (no files on disk), then the text.
+      const input = [
+        ...(images ?? []).map((img) => ({ type: 'image', url: `data:${img.mediaType};base64,${img.data}` })),
+        { type: 'text', text }
+      ]
+      this.request('turn/start', { threadId, input }).then(
         (result) => {
           pending.turnId = result?.turn?.id
           if (pending.stopped && this.pending === pending) this.interrupt(pending)

@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { MAX_ASK_TABS, type AiAgentId, type AiAgentInfo, type AiEvent, type AiUsage, type TabInfo } from '@shared/types'
+import {
+  MAX_ASK_TABS,
+  type AiAgentId,
+  type AiAgentInfo,
+  type AiAttachment,
+  type AiEvent,
+  type AiUsage,
+  type TabInfo
+} from '@shared/types'
 import { Markdown } from './Markdown'
 import { Favicon } from './TabIcon'
 import { UsageBar } from './UsageBar'
 import { useSlashCommands } from './SlashCommands'
+import { AttachmentChips, AttachmentThumb } from './AiAttachments'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
@@ -12,7 +21,7 @@ type Block =
   | { kind: 'tool'; id: string; name: string; input?: unknown; status: 'running' | 'done' | 'failed'; output?: string }
 
 type Message =
-  | { role: 'user'; text: string; pages?: { title: string; url: string }[] }
+  | { role: 'user'; text: string; pages?: { title: string; url: string }[]; images?: Uint8Array[] }
   | { role: 'assistant'; blocks: Block[]; status: 'working' | 'done' | 'stopped' }
   | { role: 'error'; text: string }
 
@@ -136,7 +145,23 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
   )
 }
 
-export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] }): React.JSX.Element {
+interface SidebarProps {
+  tab: TabInfo | null
+  tabs: TabInfo[]
+  /** Captures waiting to go with the next question (from the capture preview's "AI에게 묻기"). */
+  attachments?: AiAttachment[]
+  onAttachmentsChange?: (attachments: AiAttachment[]) => void
+  /** Bumped to move focus to the input (after attaching a capture). */
+  focusToken?: number
+}
+
+export function AiSidebar({
+  tab,
+  tabs,
+  attachments = [],
+  onAttachmentsChange,
+  focusToken = 0
+}: SidebarProps): React.JSX.Element {
   const [agents, setAgents] = useState<AiAgentInfo[]>([])
   const [agentId, setAgentId] = useState<AiAgentId>('claude')
   /** Each agent keeps its own conversation (in the panel and in the main process). */
@@ -209,6 +234,8 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
     setExtraIds((ids) => ids.filter((x) => x !== id))
   }
 
+  const imagesBlocked = attachments.length > 0 && current?.images === false
+
   useEffect(() => {
     void window.browser.ai.agents().then(({ agents, defaultAgent }) => {
       setAgents(agents)
@@ -242,6 +269,15 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
     if (el && stickRef.current) el.scrollTo({ top: el.scrollHeight })
   }, [histories, agentId])
 
+  useEffect(() => {
+    if (focusToken) inputRef.current?.focus()
+  }, [focusToken])
+
+  function removeAttachment(id: number): void {
+    void window.browser.capture.discardAttachment(id)
+    onAttachmentsChange?.(attachments.filter((a) => a.id !== id))
+  }
+
   function update(id: AiAgentId, fn: (list: Message[]) => Message[]): void {
     setHistories((h) => ({ ...h, [id]: fn(h[id] ?? []) }))
   }
@@ -262,19 +298,22 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
 
   async function send(text = input): Promise<void> {
     const question = text.trim()
-    if (!question || pending) return
+    if (!question || pending || imagesBlocked) return
     const id = agentId
     const withPage = activeSent
     const sent = [...(withPage && tab ? [tab] : []), ...extras].slice(0, MAX_ASK_TABS)
     setInput('')
     setPickerOpen(false)
+    const images = attachments
+    if (images.length) onAttachmentsChange?.([])
     stickRef.current = true
     update(id, (list) => [
       ...list,
       {
         role: 'user',
         text: question,
-        pages: sent.length ? sent.map((t) => ({ title: t.title, url: t.url })) : undefined
+        pages: sent.length ? sent.map((t) => ({ title: t.title, url: t.url })) : undefined,
+        images: images.length ? images.map((a) => a.thumbnail) : undefined
       },
       { role: 'assistant', blocks: [], status: 'working' }
     ])
@@ -285,7 +324,8 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
       const result = await window.browser.ai.ask(question, {
         agent: id,
         includePage: withPage,
-        tabIds: extras.map((t) => t.id)
+        tabIds: extras.map((t) => t.id),
+        attachments: images.map((a) => a.id)
       })
       if (epoch === epochRef.current) finish(id, result.stopped ? 'stopped' : 'done')
     } catch (err) {
@@ -309,8 +349,9 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
 
   async function newChat(): Promise<void> {
     epochRef.current++
-    await window.browser.ai.reset()
+    await window.browser.ai.reset() // also drops unsent attachments in the main process
     setHistories({})
+    onAttachmentsChange?.([])
     // Plan limits belong to the account and stay; the conversation's numbers start over.
     setUsage((u) =>
       Object.fromEntries(Object.entries(u).map(([id, x]) => [id, x?.limits ? { limits: x.limits } : {}]))
@@ -389,6 +430,13 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
                   {p.title || p.url}
                 </div>
               ))}
+              {m.images && (
+                <div className="msg-images">
+                  {m.images.map((png, j) => (
+                    <AttachmentThumb key={j} png={png} alt="첨부한 캡처" />
+                  ))}
+                </div>
+              )}
               {m.text}
             </div>
           ) : m.role === 'assistant' ? (
@@ -479,6 +527,11 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
             </div>
           )}
         </div>
+        <AttachmentChips
+          attachments={attachments}
+          onRemove={removeAttachment}
+          unsupported={imagesBlocked ? `${current?.label}는 이미지를 받을 수 없습니다. 다른 에이전트를 고르거나 첨부를 빼 주세요.` : undefined}
+        />
         <div className="composer-box">
           {slash.menu}
           <textarea
@@ -506,7 +559,7 @@ export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] 
             <button
               type="submit"
               className="composer-send"
-              disabled={!input.trim()}
+              disabled={!input.trim() || imagesBlocked}
               title="보내기 (Enter)"
               aria-label="보내기"
             >

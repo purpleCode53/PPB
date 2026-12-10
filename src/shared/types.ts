@@ -65,6 +65,17 @@ export interface CapturePreview {
   height: number
 }
 
+/** A capture handed to the AI panel. The image stays in the main process; the UI only holds the id. */
+export interface AiAttachment {
+  id: number
+  /** Small PNG of the top of the capture, for the chip and the chat. */
+  thumbnail: Uint8Array
+  width: number
+  height: number
+  /** How many images the agent gets (long pages are cut into several). */
+  parts: number
+}
+
 /** Result of a find-in-page request (Cmd+F). */
 export interface FindResult {
   /** 1-based position of the highlighted match; 0 when nothing matched. */
@@ -125,6 +136,8 @@ export interface AiAgentInfo {
   available: boolean
   /** How to install / log in, shown when it isn't available. */
   setupHint: string
+  /** Whether the agent can take images with the question (captures sent from the preview). */
+  images: boolean
 }
 
 export interface AiAgentsState {
@@ -141,6 +154,8 @@ export interface AskOptions {
    * even when `includePage` is false. At most MAX_ASK_TABS tabs go in all.
    */
   tabIds?: number[]
+  /** Ids from `capture.attachToAi`; their images go with the question and are then dropped. */
+  attachments?: number[]
 }
 
 /** Most tabs one question can carry, the active tab included. */
@@ -278,6 +293,10 @@ export interface BrowserApi {
     discard(id: number): Promise<void>
     /** Shows a saved capture in Finder / Explorer. */
     reveal(path: string): Promise<void>
+    /** Hands the capture to the AI panel (the preview's capture is consumed). */
+    attachToAi(id: number): Promise<AiAttachment>
+    /** Drops an attachment that wasn't sent (chip removed). */
+    discardAttachment(id: number): Promise<void>
   }
 }
 
@@ -329,5 +348,7 @@ export const IPC = {
   captureSave: 'capture:save',
   captureCopy: 'capture:copy',
   captureDiscard: 'capture:discard',
-  captureReveal: 'capture:reveal'
+  captureReveal: 'capture:reveal',
+  captureAttachToAi: 'capture:attach-to-ai',
+  captureDiscardAttachment: 'capture:discard-attachment'
 } as const

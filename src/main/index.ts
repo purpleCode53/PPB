@@ -19,6 +19,7 @@ import { registerCommandsIpc } from './commands'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
+import { attachImage, clearAttachments, discardAttachment, imageNote, takeAttachments } from './ai/attachments'
 
 loadDevEnv()
 installSecurityGuards()
@@ -143,6 +144,8 @@ function registerIpc(): void {
       },
       setBusy: (agent, busy) => automation?.setBusy(agent, busy)
     })
+    // Attachments are consumed here, sent or not: the chat keeps only their thumbnails.
+    const images = options.attachments?.length ? takeAttachments(options.attachments) : []
     const activeId = tabs?.activeTabId ?? null
     const ids: number[] = []
     if (options.includePage !== false && activeId !== null) ids.push(activeId)
@@ -166,10 +169,11 @@ function registerIpc(): void {
     // The selection belongs to the tab the user is looking at; leftovers in other tabs would confuse.
     for (const p of pages) if (p.tabId !== activeId) delete p.selection
     return ai.ask({
-      question,
+      question: images.length ? `${imageNote(images.length)}\n\n${question}` : question,
       agent: options.agent,
       pages,
       activeTabId: activeId,
+      images,
       onEvent: (event) => {
         if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
       }
@@ -181,6 +185,7 @@ function registerIpc(): void {
   })
   handle(IPC.aiReset, () => {
     cancelGather?.()
+    clearAttachments()
     ai?.reset()
   })
   on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
@@ -205,6 +210,13 @@ function registerIpc(): void {
   handle(IPC.captureReveal, (_e, path: string) => {
     if (savedPaths.has(path)) shell.showItemInFolder(path)
   })
+  // The preview's capture moves to the AI attachments (by id; the renderer never passes paths or bytes).
+  handle(IPC.captureAttachToAi, (_e, id: number) => {
+    const attachment = attachImage(pendingCapture(id).png)
+    captures.delete(id)
+    return attachment
+  })
+  handle(IPC.captureDiscardAttachment, (_e, id: number) => discardAttachment(Number(id)))
 }
 
 /** Adds the tab's page to the bookmarks, or removes it (star button, Cmd+D). */

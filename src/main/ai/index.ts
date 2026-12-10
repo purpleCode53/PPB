@@ -48,7 +48,9 @@ export function listAgents(): AiAgentsState {
     id: spec.id,
     label: spec.label,
     available: findCli(spec.binary, spec.settings(ai).path) !== null,
-    setupHint: spec.setupHint
+    setupHint: spec.setupHint,
+    // Both CLIs take images: Claude as stream-json image blocks, Codex app-server as image input.
+    images: true
   }))
   // Start on an installed agent when the configured default isn't installed.
   const preferred = agents.find((a) => a.id === ai.defaultAgent)
