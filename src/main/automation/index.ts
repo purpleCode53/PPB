@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TabManager } from '../tabs'
-import { CdpBridge } from './cdpBridge'
+import { CdpBridge, EXTERNAL_CLIENT, type BridgeClient } from './cdpBridge'
 import { playwrightMcpServer, type McpStdioServer } from './playwrightMcp'
 
 export { BLOCKED_PLAYWRIGHT_TOOLS } from './playwrightMcp'
@@ -19,14 +19,15 @@ export class Automation {
     this.bridge = new CdpBridge(tabs)
   }
 
-  endpoint(): Promise<string> {
-    return this.bridge.start()
+  /** Playwright MCP wired to this window's tabs, for one of the built-in AI agents. */
+  async browserMcp(agent: BridgeClient): Promise<McpStdioServer> {
+    const outputDir = join(app.getPath('userData'), 'ai-workspace', 'playwright')
+    return playwrightMcpServer(await this.bridge.start(agent), outputDir)
   }
 
-  /** Playwright MCP wired to this window's tabs, for the built-in AI agent. */
-  async browserMcp(): Promise<McpStdioServer> {
-    const outputDir = join(app.getPath('userData'), 'ai-workspace', 'playwright')
-    return playwrightMcpServer(await this.endpoint(), outputDir)
+  /** While a client is busy (an agent answering), no other client can take the tabs over. */
+  setBusy(client: BridgeClient, busy: boolean): void {
+    this.bridge.setBusy(client, busy)
   }
 
   /**
@@ -34,7 +35,7 @@ export class Automation {
    * `npx @playwright/mcp --cdp-endpoint <wsEndpoint>` or `chromium.connectOverCDP(wsEndpoint)`.
    */
   async publish(): Promise<string> {
-    const wsEndpoint = await this.endpoint()
+    const wsEndpoint = await this.bridge.start(EXTERNAL_CLIENT)
     mkdirSync(join(app.getPath('userData'), 'automation'), { recursive: true, mode: 0o700 })
     writeFileSync(endpointFile(), JSON.stringify({ wsEndpoint, pid: process.pid }, null, 2) + '\n', { mode: 0o600 })
     return wsEndpoint

@@ -34,6 +34,14 @@ export interface AiProvider {
 /** Starts (if needed) the CDP bridge and returns the Playwright MCP server attached to PPB's tabs. */
 export type BrowserMcpFactory = () => Promise<McpStdioServer>
 
+/** The browser's tabs as the agents share them. */
+export interface BrowserAccess {
+  /** Playwright MCP for one agent; each agent connects to the CDP bridge under its own name. */
+  mcp(agent: AiAgentId): Promise<McpStdioServer>
+  /** An answering agent keeps the tabs; an idle agent's connection yields to the next agent. */
+  setBusy(agent: AiAgentId, busy: boolean): void
+}
+
 export const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'
 
 /** Tool names as the UI shows them: `mcp__browser__browser_click` → `browser_click`. */

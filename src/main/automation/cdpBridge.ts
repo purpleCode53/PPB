@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { app, type WebContents } from 'electron'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -12,50 +13,112 @@ import type { TabManager } from '../tabs'
  * local process for the whole session, exposes the browser UI renderer as a page, and can't open
  * tabs (`Target.createTarget` is unsupported). Instead, this bridge:
  *  - listens on 127.0.0.1 behind an unguessable URL path, only while automation is in use;
+ *  - serves one client at a time (see `accept`), each at its own path so it is known who drives;
  *  - emulates the browser-level `Target` domain on top of the tab list kept by TabManager;
  *  - forwards page-level traffic to each tab through `webContents.debugger`.
  */
+/** Who drives the bridge: an AI agent by id, or `external` for a tool given the published endpoint. */
+export type BridgeClient = string
+
+export const EXTERNAL_CLIENT: BridgeClient = 'external'
+
+const CLIENT_NAME = /^[a-z][a-z0-9-]{0,31}$/
+
 export class CdpBridge {
   private server: WebSocketServer | null = null
-  private endpoint: string | null = null
-  private client: BridgeConnection | null = null
+  /** `ws://127.0.0.1:<port>/devtools/browser/<secret>`; each client connects at `<base>/<client>`. */
+  private base: Promise<string> | null = null
+  private client: { name: BridgeClient; conn: BridgeConnection } | null = null
+  /** Clients in the middle of a task; their connection is never taken over. */
+  private readonly busy = new Set<BridgeClient>()
 
   constructor(private readonly tabs: TabManager) {}
 
-  /** Starts listening (once) and returns the ws:// endpoint to hand to a CDP client. */
-  async start(): Promise<string> {
-    if (this.endpoint) return this.endpoint
-    const path = `/devtools/browser/${randomBytes(24).toString('hex')}`
-    const server = new WebSocketServer({ host: '127.0.0.1', port: 0, path, maxPayload: 256 * 1024 * 1024 })
+  /** Starts listening (once) and returns the ws:// endpoint `client` should hand to its CDP library. */
+  async start(client: BridgeClient): Promise<string> {
+    if (!CLIENT_NAME.test(client)) throw new Error(`Invalid automation client name: ${client}`)
+    this.base ??= this.listen().catch((err: Error) => {
+      this.base = null
+      throw err
+    })
+    return `${await this.base}/${client}`
+  }
+
+  /**
+   * Marks a client as working (an agent answering) or idle. A working client keeps the bridge;
+   * an idle one is disconnected when another client connects, and its CDP library reconnects
+   * on its next command.
+   */
+  setBusy(client: BridgeClient, busy: boolean): void {
+    if (busy) this.busy.add(client)
+    else this.busy.delete(client)
+  }
+
+  private async listen(): Promise<string> {
+    const basePath = `/devtools/browser/${randomBytes(24).toString('hex')}`
+    const server = new WebSocketServer({
+      host: '127.0.0.1',
+      port: 0,
+      maxPayload: 256 * 1024 * 1024,
+      // Only `<basePath>/<client>`; anything else is refused before the upgrade.
+      verifyClient: (info: { req: IncomingMessage }) => this.clientOf(info.req.url, basePath) !== null
+    })
     await new Promise<void>((resolve, reject) => {
       server.once('listening', resolve)
       server.once('error', reject)
     })
-    server.on('connection', (ws) => {
-      // One automation client at a time: two drivers fighting over the same tabs is never useful.
-      if (this.client) {
-        ws.close(1013, 'PPB is already being automated by another client')
+    server.on('connection', (ws, req) => {
+      const name = this.clientOf(req.url, basePath)
+      if (name === null) {
+        ws.close(1008, 'Unknown endpoint')
         return
       }
-      const conn = new BridgeConnection(ws, this.tabs)
-      this.client = conn
-      ws.on('close', () => {
-        conn.dispose()
-        if (this.client === conn) this.client = null
-      })
+      this.accept(ws, name)
     })
     this.server = server
     const { port } = server.address() as AddressInfo
-    this.endpoint = `ws://127.0.0.1:${port}${path}`
-    return this.endpoint
+    return `ws://127.0.0.1:${port}${basePath}`
+  }
+
+  private clientOf(url: string | undefined, basePath: string): BridgeClient | null {
+    const path = (url ?? '').split('?')[0]
+    if (!path.startsWith(basePath + '/')) return null
+    const name = path.slice(basePath.length + 1)
+    return CLIENT_NAME.test(name) ? name : null
+  }
+
+  /**
+   * One driver at a time: two clients fighting over the same tabs is never useful. A newcomer takes
+   * over from an idle client (e.g. Codex after Claude finished its answer), but never from one
+   * that is working or from an external tool, whose activity PPB can't see.
+   */
+  private accept(ws: WebSocket, name: BridgeClient): void {
+    const current = this.client
+    if (current && current.name !== name && (this.busy.has(current.name) || current.name === EXTERNAL_CLIENT)) {
+      // Close reasons are capped at 123 bytes; keep it short (and ASCII).
+      ws.close(1013, `PPB tabs are being automated by ${current.name}; try again when it is done`)
+      return
+    }
+    if (current) {
+      this.client = null
+      current.conn.close()
+    }
+    const conn = new BridgeConnection(ws, this.tabs)
+    const entry = { name, conn }
+    this.client = entry
+    ws.on('close', () => {
+      conn.dispose()
+      if (this.client === entry) this.client = null
+    })
   }
 
   stop(): void {
-    this.client?.close()
+    this.client?.conn.close()
     this.client = null
+    this.busy.clear()
     this.server?.close()
     this.server = null
-    this.endpoint = null
+    this.base = null
   }
 }
 
