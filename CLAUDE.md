@@ -48,30 +48,30 @@ Electron + React + TypeScript AI 브라우저. 실행·구조·설정은 README.
 
 **릴리즈는 main에 merge된 날짜(한국 시간) 기준으로 하루에 하나다.** 같은 날 여러 번 merge되면 그날의 릴리즈를 덮어쓰고, 릴리즈 설명에 그날 추가된 내용을 누적한다.
 
-- 버전은 SemVer `0.N.0` 하나로 통일한다. 태그, `package.json`, dmg 이름, GitHub Release 이름이 모두 같다(태그 `v0.2.0` = `package.json` `0.2.0` = `PPB-0.2.0-arm64.dmg` = Release `v0.2.0`).
-  - 새 날짜의 첫 릴리즈마다 `N`을 1 올린다(`v0.2.0` → `v0.3.0`). patch 자리는 쓰지 않는다.
-  - 예전 `v0.1.001`~`v0.1.019` 태그와 Release는 기록으로 두고 지우지 않는다. 새 방식은 `v0.2.0`부터 시작한다.
+- 버전은 SemVer `0.2.N` 하나로 통일한다. 태그, `package.json`, dmg 이름, GitHub Release 이름이 모두 같다(태그 `v0.2.1` = `package.json` `0.2.1` = `PPB-0.2.1-arm64.dmg` = Release `v0.2.1`). 앞자리를 0으로 채우지 않는다(`v0.2.001` 아님). SemVer와 package.json이 허용하지 않기 때문이다.
+  - 새 날짜의 첫 릴리즈마다 마지막 자리 `N`을 1 올린다(`v0.2.1` → `v0.2.2` → `v0.2.3` …).
+  - 예전 `v0.1.001`~`v0.1.019` 태그와 Release는 기록으로 두고 지우지 않는다. 새 방식은 `v0.2.1`부터 시작한다.
 - 기능 PR은 버전·태그를 바꾸지 않는다. 그래서 PR끼리 번호가 겹치거나 번호를 다시 붙일 일이 없다.
 
 ### 그날 첫 merge (Main이 진행)
 1. merge 직전에 그 PR 작업자에게 버전 올림을 요청한다. 작업자는 PR 브랜치에 커밋을 하나 더한다.
    ```bash
-   npm version 0.N.0 --no-git-tag-version    # package.json, package-lock.json을 함께 맞춘다
-   git commit -am "release: v0.N.0"
+   npm version 0.2.N --no-git-tag-version    # package.json, package-lock.json을 함께 맞춘다
+   git commit -am "release: v0.2.N"
    git push --force-with-lease
    ```
 2. PR을 merge한 뒤 main의 merge 커밋에 태그를 붙이고 패키징한다(README "패키징").
    ```bash
    git fetch origin --tags
-   git tag -a v0.N.0 -m "v0.N.0" origin/main && git push origin v0.N.0
+   git tag -a v0.2.N -m "v0.2.N" origin/main && git push origin v0.2.N
    ```
-3. Release를 만든다: `gh release create v0.N.0 PPB-0.N.0-arm64.dmg --title "v0.N.0 (YYYY-MM-DD)" --notes-file notes.md`
+3. Release를 만든다: `gh release create v0.2.N PPB-0.2.N-arm64.dmg --title "v0.2.N (YYYY-MM-DD)" --notes-file notes.md`
 
 ### 같은 날 두 번째 이후 merge (Main이 진행)
 버전은 올리지 않는다. merge한 뒤:
-1. 태그를 새 main 커밋으로 옮긴다: `git tag -fa v0.N.0 -m "v0.N.0" origin/main && git push -f origin v0.N.0`
-2. 다시 패키징하고 dmg를 교체한다: `gh release upload v0.N.0 PPB-0.N.0-arm64.dmg --clobber`
-3. 릴리즈 설명 끝에 이번 PR 항목을 덧붙인다: `gh release view v0.N.0 --json body -q .body > notes.md`, 항목 추가, `gh release edit v0.N.0 --notes-file notes.md`
+1. 태그를 새 main 커밋으로 옮긴다: `git tag -fa v0.2.N -m "v0.2.N" origin/main && git push -f origin v0.2.N`
+2. 다시 패키징하고 dmg를 교체한다: `gh release upload v0.2.N PPB-0.2.N-arm64.dmg --clobber`
+3. 릴리즈 설명 끝에 이번 PR 항목을 덧붙인다: `gh release view v0.2.N --json body -q .body > notes.md`, 항목 추가, `gh release edit v0.2.N --notes-file notes.md`
 
 ### 릴리즈 설명 형식
 merge된 순서대로 PR마다 한 항목씩 쌓는다. 앞 항목은 고치지 않는다.
@@ -87,7 +87,7 @@ merge된 순서대로 PR마다 한 항목씩 쌓는다. 앞 항목은 고치지 
 
 ### 커밋 메시지
 - 기능 커밋: 제목은 변경 요약 한 줄, 본문은 무엇을·왜 바꿨는지 적는다.
-- 버전 커밋: 제목 `release: v0.N.0`.
+- 버전 커밋: 제목 `release: v0.2.N`.
 
 ## 개인 정보
 
