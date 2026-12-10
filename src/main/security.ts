@@ -1,0 +1,200 @@
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  shell,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type WebContents
+} from 'electron'
+
+/**
+ * App-wide Electron hardening. Web pages run in sandboxed tabs without a preload; only the UI
+ * window gets the `window.browser` API, so these guards keep that API (and OS permissions) away
+ * from web content.
+ */
+
+/** The UI page: Vite's dev server in development, the bundled file in production. */
+const UI_URL = process.env.ELECTRON_RENDERER_URL
+  ? new URL('/', process.env.ELECTRON_RENDERER_URL).href
+  : pathToFileURL(join(__dirname, '../renderer/index.html')).href
+
+/** webContents ids of UI windows (never tabs). */
+const uiContents = new Set<number>()
+
+/** Call once at startup, before `app.whenReady()`. */
+export function installSecurityGuards(): void {
+  // Every renderer, including any created later, runs in the Chromium sandbox.
+  app.enableSandbox()
+
+  app.on('web-contents-created', (_e, contents) => {
+    // PPB never uses <webview>; refuse it so no page can embed one with its own preferences.
+    contents.on('will-attach-webview', (event) => event.preventDefault())
+  })
+
+  void app.whenReady().then(() => installPermissionHandlers())
+}
+
+/** The UI window must never leave its own page: a dropped file or link would otherwise load there with the preload API. */
+export function guardUiWindow(win: BrowserWindow): void {
+  const wc = win.webContents
+  uiContents.add(wc.id)
+  wc.once('destroyed', () => uiContents.delete(wc.id))
+  wc.on('will-navigate', (event, url) => {
+    if (!isUiUrl(url)) event.preventDefault()
+  })
+  wc.on('will-redirect', (event, url) => {
+    if (!isUiUrl(url)) event.preventDefault()
+  })
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+}
+
+function isUiUrl(url: string): boolean {
+  try {
+    const u = new URL(url)
+    const ui = new URL(UI_URL)
+    if (u.origin !== ui.origin) return false
+    // Dev server: only the root page (newtab.html etc. share the origin but are not the UI).
+    if (ui.protocol !== 'file:') return u.pathname === '/' || u.pathname === '/index.html'
+    return u.pathname === ui.pathname
+  } catch {
+    return false
+  }
+}
+
+/** True only for the top frame of a UI window showing the UI page. */
+function isTrustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  const frame = event.senderFrame
+  return (
+    uiContents.has(event.sender.id) && !!frame && frame === event.sender.mainFrame && isUiUrl(frame.url)
+  )
+}
+
+/** `ipcMain.handle` that rejects calls from anything other than the UI page. */
+export function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: any[]) => unknown): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) throw new Error(`Blocked IPC "${channel}" from an untrusted sender`)
+    return listener(event, ...args)
+  })
+}
+
+/** `ipcMain.on` that ignores messages from anything other than the UI page. */
+export function on(channel: string, listener: (event: IpcMainEvent, ...args: any[]) => void): void {
+  ipcMain.on(channel, (event, ...args) => {
+    if (isTrustedSender(event)) listener(event, ...args)
+  })
+}
+
+// ---- OS permissions requested by web pages ----
+
+/** Harmless or user-gesture-bound; granted without asking. */
+const ALWAYS_ALLOWED = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write'])
+
+/** Worth asking the user about; everything not listed here or above is denied. */
+const ASK_LABELS: Record<string, string> = {
+  media: '카메라/마이크',
+  geolocation: '위치 정보',
+  notifications: '알림',
+  'clipboard-read': '클립보드 읽기',
+  midiSysex: 'MIDI 기기'
+}
+
+/** Decisions the user made this session, by `${origin} ${permission}`. Not persisted. */
+const decisions = new Map<string, boolean>()
+
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin
+  } catch {
+    return ''
+  }
+}
+
+function installPermissionHandlers(): void {
+  const ses = session.defaultSession
+
+  ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+    // The UI itself needs nothing beyond what's always allowed.
+    if (uiContents.has(contents.id)) return callback(ALWAYS_ALLOWED.has(permission))
+    if (ALWAYS_ALLOWED.has(permission)) return callback(true)
+
+    if (permission === 'openExternal') {
+      const url = (details as { externalURL?: string }).externalURL ?? ''
+      void confirmOpenExternal(contents, url).then(callback)
+      return
+    }
+
+    const label = ASK_LABELS[permission]
+    const origin = originOf(details.requestingUrl || contents.getURL())
+    if (!label || !origin || origin === 'null' || !/^https?:/.test(origin)) return callback(false)
+
+    const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? []
+    const what =
+      permission === 'media' && mediaTypes.length
+        ? mediaTypes.map((t) => (t === 'video' ? '카메라' : '마이크')).join(', ')
+        : label
+    const key = `${origin} ${permission}:${mediaTypes.slice().sort().join(',')}`
+    const known = decisions.get(key)
+    if (known !== undefined) return callback(known)
+
+    void ask(contents, `${origin}에서 ${what} 사용 권한을 요청합니다.`, '허용하면 이 앱을 다시 시작할 때까지 기억합니다.')
+      .then((allowed) => {
+        decisions.set(key, allowed)
+        callback(allowed)
+      })
+  })
+
+  // Synchronous checks (navigator.permissions.query, Notification.permission, ...).
+  ses.setPermissionCheckHandler((contents, permission, requestingOrigin) => {
+    if (ALWAYS_ALLOWED.has(permission)) return true
+    if (contents && uiContents.has(contents.id)) return false
+    for (const [key, allowed] of decisions) {
+      if (allowed && key.startsWith(`${requestingOrigin} ${permission}:`)) return true
+    }
+    return false
+  })
+
+  // No USB/HID/serial/Bluetooth access for web pages.
+  ses.setDevicePermissionHandler(() => false)
+}
+
+function ask(contents: WebContents, message: string, detail: string): Promise<boolean> {
+  const win = BrowserWindow.fromWebContents(contents) ?? BrowserWindow.getFocusedWindow()
+  const options: Electron.MessageBoxOptions = {
+    type: 'question',
+    buttons: ['차단', '허용'],
+    defaultId: 0,
+    cancelId: 0,
+    message,
+    detail
+  }
+  const result = win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
+  return result.then(({ response }) => response === 1)
+}
+
+/** Schemes that never go to another app: local files, scripts and browser internals. */
+const NEVER_EXTERNAL = /^(file|javascript|data|blob|about|chrome|devtools|view-source|filesystem):/i
+
+/**
+ * Opens a non-web link (mailto:, zoommtg:, ...) in its app only after the user agrees,
+ * like Chrome's "Open in app?" prompt. Local and internal schemes are always refused.
+ */
+export async function confirmOpenExternal(contents: WebContents, url: string): Promise<boolean> {
+  if (!url || NEVER_EXTERNAL.test(url) || /^https?:/i.test(url)) return false
+  const scheme = url.slice(0, url.indexOf(':'))
+  const allowed = await ask(
+    contents,
+    `이 링크를 외부 앱으로 여시겠습니까? (${scheme}:)`,
+    url.length > 200 ? `${url.slice(0, 200)}…` : url
+  )
+  return allowed
+}
+
+/** Opens `url` in its external app after confirmation (for links that want a new window). */
+export async function openExternalSafely(contents: WebContents, url: string): Promise<void> {
+  if (await confirmOpenExternal(contents, url)) await shell.openExternal(url)
+}

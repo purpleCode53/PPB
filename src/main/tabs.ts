@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, WebContentsView, shell, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, type WebContents } from 'electron'
 import type { Bounds, LoadError, PageContext, TabInfo, TabThumbnail, TabsState } from '@shared/types'
 import { resolveInput } from './url'
+import { openExternalSafely } from './security'
 
 /** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
 const NEW_TAB_URL = process.env.ELECTRON_RENDERER_URL
@@ -141,7 +142,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       }
       // Other links that want a new window open as a new tab.
       if (/^https?:/i.test(target)) this.activate(this.create(target))
-      else void shell.openExternal(target)
+      // Non-web schemes (mailto:, app links) ask first; file:, javascript: etc. are refused.
+      else void openExternalSafely(wc, target)
       return { action: 'deny' }
     })
 

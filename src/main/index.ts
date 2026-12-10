@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, Menu, shell } from 'electron'
 import { IPC, type AskOptions, type Bounds, type CaptureMode, type CapturePreview } from '@shared/types'
 import { TabManager } from './tabs'
 import { createAiProvider, listAgents, type AiProvider } from './ai'
@@ -7,8 +7,10 @@ import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
+import { guardUiWindow, handle, installSecurityGuards, on } from './security'
 
 loadDevEnv()
+installSecurityGuards()
 
 let tabs: TabManager | null = null
 let automation: Automation | null = null
@@ -28,9 +30,10 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   })
+  guardUiWindow(win)
 
   tabs = new TabManager(win, (state) => win.webContents.send(IPC.tabsState, state))
   tabs.on('found', (id, result) => {
@@ -65,8 +68,8 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
-  ipcMain.handle(IPC.tabsClose, (e, id: number) => {
+  handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
+  handle(IPC.tabsClose, (e, id: number) => {
     // Like Chrome (and Cmd+W in menu.ts), closing the last tab closes the window.
     const state = tabs?.getState()
     if (state && state.tabs.length <= 1 && state.tabs.some((t) => t.id === id)) {
@@ -75,17 +78,17 @@ function registerIpc(): void {
     }
     tabs?.close(id)
   })
-  ipcMain.handle(IPC.tabsActivate, (_e, id: number) => tabs?.activate(id))
-  ipcMain.handle(IPC.tabsNavigate, (_e, id: number, input: string) => tabs?.navigate(id, input))
-  ipcMain.handle(IPC.tabsBack, (_e, id: number) => tabs?.back(id))
-  ipcMain.handle(IPC.tabsForward, (_e, id: number) => tabs?.forward(id))
-  ipcMain.handle(IPC.tabsReload, (_e, id: number) => tabs?.reload(id))
-  ipcMain.handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
-  ipcMain.handle(IPC.tabsThumbnails, () => tabs?.thumbnails() ?? [])
-  ipcMain.on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
-  ipcMain.handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
-  ipcMain.handle(IPC.aiAgents, () => listAgents())
-  ipcMain.handle(IPC.aiAsk, async (e, question: string, options: AskOptions = {}) => {
+  handle(IPC.tabsActivate, (_e, id: number) => tabs?.activate(id))
+  handle(IPC.tabsNavigate, (_e, id: number, input: string) => tabs?.navigate(id, input))
+  handle(IPC.tabsBack, (_e, id: number) => tabs?.back(id))
+  handle(IPC.tabsForward, (_e, id: number) => tabs?.forward(id))
+  handle(IPC.tabsReload, (_e, id: number) => tabs?.reload(id))
+  handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
+  handle(IPC.tabsThumbnails, () => tabs?.thumbnails() ?? [])
+  on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
+  handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
+  handle(IPC.aiAgents, () => listAgents())
+  handle(IPC.aiAsk, async (e, question: string, options: AskOptions = {}) => {
     ai ??= createAiProvider(async () => {
       if (!automation) throw new Error('브라우저 창이 없습니다.')
       return automation.browserMcp()
@@ -100,30 +103,37 @@ function registerIpc(): void {
       }
     })
   })
-  ipcMain.handle(IPC.aiStop, () => ai?.stop())
-  ipcMain.handle(IPC.aiReset, () => ai?.reset())
-  ipcMain.on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
+  handle(IPC.aiStop, () => ai?.stop())
+  handle(IPC.aiReset, () => ai?.reset())
+  on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
     const id = tabs?.activeTabId
     if (id != null) tabs?.find(id, text, forward, newSearch)
   })
-  ipcMain.on(IPC.findStop, (_e, focusPage: boolean) => {
+  on(IPC.findStop, (_e, focusPage: boolean) => {
     const id = tabs?.activeTabId
     if (id == null) return
     tabs?.stopFind(id)
     if (focusPage) tabs?.webContentsOf(id)?.focus()
   })
-  ipcMain.handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
-  ipcMain.handle(IPC.captureSave, (e, id: number) =>
-    saveCapture(BrowserWindow.fromWebContents(e.sender), pendingCapture(id))
-  )
-  ipcMain.handle(IPC.captureCopy, (_e, id: number) => copyCapture(pendingCapture(id)))
-  ipcMain.handle(IPC.captureDiscard, (_e, id: number) => void captures.delete(id))
-  ipcMain.handle(IPC.captureReveal, (_e, path: string) => shell.showItemInFolder(path))
+  handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
+  handle(IPC.captureSave, async (e, id: number) => {
+    const path = await saveCapture(BrowserWindow.fromWebContents(e.sender), pendingCapture(id))
+    if (path) savedPaths.add(path)
+    return path
+  })
+  handle(IPC.captureCopy, (_e, id: number) => copyCapture(pendingCapture(id)))
+  handle(IPC.captureDiscard, (_e, id: number) => void captures.delete(id))
+  // Only files this session saved, so the UI can't be used to probe arbitrary paths.
+  handle(IPC.captureReveal, (_e, path: string) => {
+    if (savedPaths.has(path)) shell.showItemInFolder(path)
+  })
 }
 
 /** Captures waiting in a preview, by id. Removed when the preview closes. */
 const captures = new Map<number, Capture>()
 let nextCaptureId = 1
+/** Paths saved from a capture preview this session; the only ones `capture:reveal` will show. */
+const savedPaths = new Set<string>()
 
 function pendingCapture(id: number): Capture {
   const capture = captures.get(id)
