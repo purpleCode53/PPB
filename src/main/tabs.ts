@@ -52,6 +52,7 @@ interface Tab {
   wc: WebContents
   favicon?: string
   loadError?: LoadError
+  pinned: boolean
 }
 
 export interface TabEvents {
@@ -71,7 +72,9 @@ export class TabManager extends EventEmitter<TabEvents> {
   private nextId = 1
   private bounds: Bounds = { x: 0, y: 0, width: 0, height: 0 }
   /** Recently closed tabs, newest last, for Cmd+Shift+T. */
-  private closed: { url: string; index: number }[] = []
+  private closed: { url: string; index: number; pinned: boolean }[] = []
+  /** Last pinned-tab URLs handed to `onPinnedChange`, to report only real changes. */
+  private lastPinned = '[]'
   /** The tab whose page is in HTML fullscreen (a video, a game): it covers the whole window. */
   private fullscreenId: number | null = null
   /** Tabs whose page entered or left fullscreen since the window last finished a fullscreen transition. */
@@ -80,7 +83,9 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   constructor(
     private readonly window: BrowserWindow,
-    private readonly onState: (state: TabsState) => void
+    private readonly onState: (state: TabsState) => void,
+    /** Called with the pinned tabs' URLs (in order) whenever they change, so they can be restored. */
+    private readonly onPinnedChange?: (urls: string[]) => void
   ) {
     super()
     // Leaving the window's fullscreen (green button, menu) ends the page's fullscreen too.
@@ -93,12 +98,44 @@ export class TabManager extends EventEmitter<TabEvents> {
     })
   }
 
-  /** Opens a tab and activates it. `index` places it in the tab strip (default: at the end). */
-  create(url?: string, index?: number): number {
+  /**
+   * Opens a tab and activates it. `index` places it in the tab strip (default: at the end).
+   * Pinned tabs always stay in front of the others, so `index` is kept within the tab's own group.
+   * `activate: false` opens it in the background (restoring pinned tabs at startup).
+   */
+  create(url?: string, index?: number, options: { pinned?: boolean; activate?: boolean } = {}): number {
     const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES } })
-    const id = this.attach(view, index)
+    const id = this.attach(view, index, options.pinned ?? false, options.activate ?? true)
     void view.webContents.loadURL(url ? resolveInput(url) : NEW_TAB_URL)
     return id
+  }
+
+  /** Number of pinned tabs; they occupy `order[0 .. pinnedCount - 1]`. */
+  private pinnedCount(): number {
+    let n = 0
+    while (n < this.order.length && this.tabs.get(this.order[n])?.pinned) n++
+    return n
+  }
+
+  /** Where a tab of the given kind may go: pinned tabs within the pinned group, others after it. */
+  private clampIndex(index: number | undefined, pinned: boolean): number {
+    const split = this.pinnedCount()
+    const [min, max] = pinned ? [0, split] : [split, this.order.length]
+    return Math.min(max, Math.max(min, index ?? max))
+  }
+
+  isPinned(id: number): boolean {
+    return this.tabs.get(id)?.pinned ?? false
+  }
+
+  /** Pins a tab (it moves to the end of the pinned group) or unpins it (to the start of the others). */
+  setPinned(id: number, pinned: boolean): void {
+    const tab = this.tabs.get(id)
+    if (!tab || tab.pinned === pinned) return
+    this.order.splice(this.order.indexOf(id), 1)
+    tab.pinned = pinned
+    this.order.splice(this.pinnedCount(), 0, id)
+    this.emitState()
   }
 
   /**
@@ -110,12 +147,11 @@ export class TabManager extends EventEmitter<TabEvents> {
   }
 
   /** Registers a view as a tab, wires its events and activates it. The caller loads its page. */
-  private attach(view: WebContentsView, index?: number): number {
+  private attach(view: WebContentsView, index?: number, pinned = false, activate = true): number {
     const id = this.nextId++
-    const tab: Tab = { id, view, wc: view.webContents }
+    const tab: Tab = { id, view, wc: view.webContents, pinned }
+    this.order.splice(this.clampIndex(index, pinned), 0, id)
     this.tabs.set(id, tab)
-    if (index === undefined || index >= this.order.length) this.order.push(id)
-    else this.order.splice(Math.max(0, index), 0, id)
 
     const wc = view.webContents
     const emit = (): void => this.emitState()
@@ -177,7 +213,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       return { action: 'deny' }
     })
 
-    this.activate(id)
+    if (activate || this.activeId === null) this.activate(id)
+    else this.emitState()
     this.emit('added', id)
     return id
   }
@@ -188,7 +225,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     const index = this.order.indexOf(id)
     const url = tab.wc.isDestroyed() ? '' : tab.wc.getURL()
     if (url && !isNewTabUrl(url)) {
-      this.closed.push({ url, index })
+      this.closed.push({ url, index, pinned: tab.pinned })
       if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
     }
     // A closing page may never report leaving fullscreen.
@@ -292,7 +329,7 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Reopens the most recently closed tab where it was (Cmd+Shift+T). */
   reopenClosed(): void {
     const last = this.closed.pop()
-    if (last) this.create(last.url, last.index)
+    if (last) this.create(last.url, last.index, { pinned: last.pinned })
   }
 
   /** Activates the tab `delta` places away from the active one, wrapping around. */
@@ -479,11 +516,21 @@ export class TabManager extends EventEmitter<TabEvents> {
       loadError: tab.loadError,
       isLoading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward()
+      canGoForward: wc.navigationHistory.canGoForward(),
+      pinned: tab.pinned
     }
   }
 
   private emitState(): void {
-    if (!this.window.isDestroyed()) this.onState(this.getState())
+    if (this.window.isDestroyed()) return
+    const state = this.getState()
+    this.onState(state)
+    if (this.onPinnedChange) {
+      const pinned = JSON.stringify(state.tabs.filter((t) => t.pinned).map((t) => t.url))
+      if (pinned !== this.lastPinned) {
+        this.lastPinned = pinned
+        this.onPinnedChange(JSON.parse(pinned))
+      }
+    }
   }
 }

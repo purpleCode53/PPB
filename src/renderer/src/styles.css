@@ -1246,3 +1246,85 @@ body.resizing-sidebar * {
   color: var(--danger);
   font-weight: 600;
 }
+
+/* Pinned tabs: icon-only, at the left of the strip, no × button. */
+.tab.pinned {
+  flex: none;
+  width: 40px;
+  min-width: 40px;
+  justify-content: center;
+  padding: 0;
+}
+
+.overview-pin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  color: var(--text-dim);
+}
+
+.bookmark-star.on {
+  color: var(--accent);
+}
+
+/* Bookmarks bar under the toolbar; shown only when there are bookmarks. */
+.bookmarks-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.bookmarks-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.bookmark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.bookmark:hover {
+  background: var(--bg-hover);
+}
+
+.bookmark .tab-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.bookmark-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bookmark-rename {
+  flex: none;
+  width: 180px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}

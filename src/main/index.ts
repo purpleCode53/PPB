@@ -16,6 +16,7 @@ import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installSecurityGuards, on } from './security'
+import { BookmarkStore, readJson, writeJson } from './bookmarks'
 
 loadDevEnv()
 installSecurityGuards()
@@ -25,6 +26,10 @@ let automation: Automation | null = null
 let ai: AiProvider | null = null
 /** Set while a question's tabs are being read; calling it abandons that question. */
 let cancelGather: (() => void) | null = null
+let bookmarks: BookmarkStore | null = null
+
+/** Pinned tabs' URLs, restored when the app starts. */
+const pinnedTabsPath = (): string => join(app.getPath('userData'), 'pinned-tabs.json')
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -45,7 +50,21 @@ function createWindow(): void {
   })
   guardUiWindow(win)
 
-  tabs = new TabManager(win, (state) => win.webContents.send(IPC.tabsState, state))
+  // Pages are torn down while the window closes; that must not read as "the user unpinned them".
+  let closing = false
+  win.on('close', () => (closing = true))
+  tabs = new TabManager(
+    win,
+    (state) => win.webContents.send(IPC.tabsState, state),
+    (urls) => {
+      if (closing) return
+      try {
+        writeJson(pinnedTabsPath(), urls)
+      } catch (err) {
+        console.warn('[tabs] could not save pinned tabs:', err)
+      }
+    }
+  )
   tabs.on('found', (id, result) => {
     if (id === tabs?.activeTabId && !win.isDestroyed()) {
       win.webContents.send(IPC.findResult, {
@@ -61,7 +80,14 @@ function createWindow(): void {
 
   win.once('ready-to-show', () => win.show())
   win.webContents.once('did-finish-load', () => {
-    if (tabs && tabs.getState().tabs.length === 0) tabs.create()
+    if (!tabs || tabs.getState().tabs.length > 0) return
+    // The first window gets the pinned tabs back; later windows (Cmd+N-less "activate") would duplicate them.
+    if (BrowserWindow.getAllWindows().length === 1) {
+      const saved = readJson<unknown>(pinnedTabsPath(), [])
+      const urls = Array.isArray(saved) ? saved.filter((u): u is string => typeof u === 'string') : []
+      for (const url of urls) tabs.create(url || undefined, undefined, { pinned: true, activate: false })
+    }
+    tabs.create()
   })
   win.on('closed', () => {
     // The agent's MCP server was attached to this window's tabs; start over with the next window.
@@ -80,6 +106,8 @@ function createWindow(): void {
 function registerIpc(): void {
   handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
   handle(IPC.tabsClose, (e, id: number) => {
+    // Pinned tabs are closed only from the tab menu (unpin first), so a stray click can't lose them.
+    if (tabs?.isPinned(id)) return
     // Like Chrome (and Cmd+W in menu.ts), closing the last tab closes the window.
     const state = tabs?.getState()
     if (state && state.tabs.length <= 1 && state.tabs.some((t) => t.id === id)) {
@@ -95,6 +123,12 @@ function registerIpc(): void {
   handle(IPC.tabsReload, (_e, id: number) => tabs?.reload(id))
   handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
   handle(IPC.tabsThumbnails, () => tabs?.thumbnails() ?? [])
+  handle(IPC.tabsMenu, (e, id: number, x: number, y: number) => showTabMenu(e.sender, id, x, y))
+  handle(IPC.bookmarksList, () => bookmarks?.list() ?? [])
+  handle(IPC.bookmarksToggle, (_e, tabId: number) => toggleBookmark(tabId))
+  handle(IPC.bookmarksRename, (_e, id: string, title: string) => bookmarks?.rename(id, title))
+  handle(IPC.bookmarksRemove, (_e, id: string) => bookmarks?.remove(id))
+  handle(IPC.bookmarksMenu, (e, id: string, x: number, y: number) => showBookmarkMenu(e.sender, id, x, y))
   on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
   handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
   handle(IPC.aiAgents, () => listAgents())
@@ -167,6 +201,63 @@ function registerIpc(): void {
   })
 }
 
+/** Adds the tab's page to the bookmarks, or removes it (star button, Cmd+D). */
+function toggleBookmark(tabId: number): void {
+  const tab = tabs?.getState().tabs.find((t) => t.id === tabId)
+  if (!tab || tab.isNewTab || !tab.url) return
+  bookmarks?.toggle({ url: tab.url, title: tab.title, favicon: tab.favicon })
+}
+
+/** Native so it is drawn above the page view, like the capture menu. */
+function showTabMenu(sender: Electron.WebContents, id: number, x: number, y: number): Promise<void> {
+  const win = BrowserWindow.fromWebContents(sender)
+  const tab = tabs?.getState().tabs.find((t) => t.id === id)
+  if (!win || !tabs || !tab) return Promise.resolve()
+  const manager = tabs
+  return new Promise((resolve) => {
+    Menu.buildFromTemplate([
+      { label: tab.pinned ? '탭 고정 해제' : '탭 고정', click: () => manager.setPinned(id, !tab.pinned) },
+      { type: 'separator' },
+      {
+        label: '탭 닫기',
+        // Unpin first: pinned tabs don't close by accident.
+        enabled: !tab.pinned,
+        click: () => {
+          if (manager.getState().tabs.length <= 1) win.close()
+          else manager.close(id)
+        }
+      }
+    ]).popup({ window: win, x: Math.round(x), y: Math.round(y), callback: () => resolve() })
+  })
+}
+
+function showBookmarkMenu(
+  sender: Electron.WebContents,
+  id: string,
+  x: number,
+  y: number
+): Promise<'rename' | null> {
+  const win = BrowserWindow.fromWebContents(sender)
+  const bookmark = bookmarks?.get(id)
+  if (!win || !bookmark) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    let result: 'rename' | null = null
+    Menu.buildFromTemplate([
+      { label: '열기', click: () => tabs?.activeTabId != null && tabs.navigate(tabs.activeTabId, bookmark.url) },
+      { label: '새 탭에서 열기', click: () => tabs?.create(bookmark.url) },
+      { type: 'separator' },
+      { label: '이름 바꾸기...', click: () => (result = 'rename') },
+      { label: '삭제', click: () => bookmarks?.remove(id) }
+    ]).popup({
+      window: win,
+      x: Math.round(x),
+      y: Math.round(y),
+      // `click` fires before `callback`.
+      callback: () => setTimeout(() => resolve(result))
+    })
+  })
+}
+
 /** Captures waiting in a preview, by id. Removed when the preview closes. */
 const captures = new Map<number, Capture>()
 let nextCaptureId = 1
@@ -211,7 +302,10 @@ function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Pr
 }
 
 app.whenReady().then(() => {
-  buildAppMenu({ getTabs: () => tabs, createWindow })
+  bookmarks = new BookmarkStore((list) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.bookmarksChanged, list)
+  })
+  buildAppMenu({ getTabs: () => tabs, createWindow, toggleBookmark })
   registerIpc()
   createWindow()
   app.on('activate', () => {

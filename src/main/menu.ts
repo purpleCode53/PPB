@@ -6,6 +6,8 @@ interface MenuDeps {
   /** The current window's tabs, or null when no window is open. */
   getTabs(): TabManager | null
   createWindow(): void
+  /** Adds or removes the tab's page in the bookmarks. */
+  toggleBookmark(tabId: number): void
 }
 
 type Win = BrowserWindow | undefined
@@ -18,7 +20,7 @@ const asBrowserWindow = (win: BaseWindow | undefined): Win => (win instanceof Br
  * Electron's default menu binds Cmd+W to "Close Window" and its zoom/reload/devtools roles act on
  * the browser UI rather than the page, so everything that targets a page goes to the active tab here.
  */
-export function buildAppMenu({ getTabs, createWindow }: MenuDeps): void {
+export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps): void {
   const isMac = process.platform === 'darwin'
 
   /** Runs `fn` with the active tab, if there is one. */
@@ -47,6 +49,8 @@ export function buildAppMenu({ getTabs, createWindow }: MenuDeps): void {
   const closeTab = (win: Win): void => {
     const tabs = getTabs()
     const id = tabs?.activeTabId
+    // Pinned tabs ignore Cmd+W (like Safari) so they aren't closed by habit; unpin them to close.
+    if (tabs && id != null && tabs.isPinned(id)) return
     // Like Chrome, closing the last tab closes the window.
     if (!tabs || id == null || tabs.getState().tabs.length <= 1) return win?.close()
     tabs.close(id)
@@ -175,8 +179,19 @@ export function buildAppMenu({ getTabs, createWindow }: MenuDeps): void {
       ]
     },
     {
+      label: '북마크',
+      submenu: [
+        { label: '이 페이지를 북마크에 추가/제거', accelerator: 'CmdOrCtrl+D', click: onActive((_t, id) => toggleBookmark(id)) }
+      ]
+    },
+    {
       label: '탭',
       submenu: [
+        {
+          label: '탭 고정/해제',
+          click: onActive((t, id) => t.setPinned(id, !t.isPinned(id)))
+        },
+        { type: 'separator' },
         { label: '다음 탭 선택', accelerator: 'Alt+CmdOrCtrl+Right', click: () => getTabs()?.activateRelative(1) },
         { label: '이전 탭 선택', accelerator: 'Alt+CmdOrCtrl+Left', click: () => getTabs()?.activateRelative(-1) },
         hidden('Ctrl+Tab', () => getTabs()?.activateRelative(1)),
