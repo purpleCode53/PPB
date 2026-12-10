@@ -5,9 +5,9 @@ import { loadSettings, type CliAgentSettings } from '../settings'
 import { ClaudeCliProvider, type CliAgentOptions } from './claudeCli'
 import { CodexCliProvider } from './codexCli'
 import { findCli } from './findCli'
-import type { AiProvider, AskRequest, AskResult, BrowserMcpFactory } from './provider'
+import { BUSY, type AiProvider, type AskRequest, type AskResult, type BrowserAccess } from './provider'
 
-export type { AiAgentId, AiProvider, BrowserMcpFactory } from './provider'
+export type { AiAgentId, AiProvider, BrowserAccess } from './provider'
 
 /**
  * CLI agents PPB can drive, one entry each (the same shape as Orca's agent specs): which binary,
@@ -56,33 +56,61 @@ export function listAgents(): AiAgentsState {
   return { agents, defaultAgent }
 }
 
+function agentLabel(id: AiAgentId): string {
+  return AGENTS.find((a) => a.id === id)?.label ?? id
+}
+
 /**
  * Routes each question to the chosen agent's provider. Every agent keeps its own conversation,
  * so switching agents in the panel doesn't lose the other one.
+ *
+ * The agents share one set of tabs, driven through the CDP bridge by one client at a time, so
+ * only one agent answers at a time: while it does, it holds the bridge; afterwards the next
+ * agent's browser tools take the bridge over (and the first one reconnects when it is asked again).
  */
 class AgentHub implements AiProvider {
   private readonly providers = new Map<AiAgentId, AiProvider>()
+  private readonly answering = new Set<AiAgentId>()
 
-  constructor(private readonly browserMcp: BrowserMcpFactory) {}
+  constructor(private readonly browser: BrowserAccess) {}
 
-  ask(request: AskRequest): Promise<AskResult> {
+  async ask(request: AskRequest): Promise<AskResult> {
     const settings = loadSettings().ai
     const id = request.agent ?? settings.defaultAgent
+    if (this.answering.has(id)) throw new Error(BUSY)
+    const other = [...this.answering][0]
+    if (other) {
+      throw new Error(
+        `${agentLabel(other)}가 브라우저를 사용해 답변하는 중입니다. 답변이 끝나거나 중지한 뒤 ${agentLabel(id)}에게 질문하세요.`
+      )
+    }
+    const provider = this.provider(id, settings)
+    this.answering.add(id)
+    this.browser.setBusy(id, true)
+    try {
+      return await provider.ask(request)
+    } finally {
+      this.answering.delete(id)
+      this.browser.setBusy(id, false)
+    }
+  }
+
+  private provider(id: AiAgentId, settings: ReturnType<typeof loadSettings>['ai']): AiProvider {
     let provider = this.providers.get(id)
     if (!provider) {
       const spec = AGENTS.find((a) => a.id === id)
-      if (!spec) return Promise.reject(new Error(`알 수 없는 AI 에이전트: ${id}`))
+      if (!spec) throw new Error(`알 수 없는 AI 에이전트: ${id}`)
       const { path, model } = spec.settings(settings)
       provider = spec.create({
         path,
         model,
         // Per-agent folder outside the project; nothing is written into the repo.
         workDir: join(app.getPath('userData'), 'ai-workspace', id),
-        browserMcp: this.browserMcp
+        browserMcp: () => this.browser.mcp(id)
       })
       this.providers.set(id, provider)
     }
-    return provider.ask(request)
+    return provider
   }
 
   stop(agent?: AiAgentId): void {
@@ -99,6 +127,6 @@ class AgentHub implements AiProvider {
   }
 }
 
-export function createAiProvider(browserMcp: BrowserMcpFactory): AiProvider {
-  return new AgentHub(browserMcp)
+export function createAiProvider(browser: BrowserAccess): AiProvider {
+  return new AgentHub(browser)
 }

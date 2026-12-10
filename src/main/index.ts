@@ -89,9 +89,12 @@ function registerIpc(): void {
   handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
   handle(IPC.aiAgents, () => listAgents())
   handle(IPC.aiAsk, async (e, question: string, options: AskOptions = {}) => {
-    ai ??= createAiProvider(async () => {
-      if (!automation) throw new Error('브라우저 창이 없습니다.')
-      return automation.browserMcp()
+    ai ??= createAiProvider({
+      mcp: async (agent) => {
+        if (!automation) throw new Error('브라우저 창이 없습니다.')
+        return automation.browserMcp(agent)
+      },
+      setBusy: (agent, busy) => automation?.setBusy(agent, busy)
     })
     const page = options.includePage === false ? null : ((await tabs?.getActivePageContext()) ?? null)
     return ai.ask({
