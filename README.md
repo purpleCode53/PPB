@@ -22,8 +22,9 @@ npm run dist:dir     # 설치 파일 없이 앱 폴더만 (빠른 확인용)
 
 결과물은 `release/<버전>/`에 생기며 git에서 제외된다. 설정은 `electron-builder.yml`.
 
-PR 담당이 main에 반영된 변경을 모아 새 버전 태그를 push하면 GitHub Actions가 해당 커밋을 패키징한다. macOS arm64 DMG, Windows x64 NSIS 설치 파일, Linux x64 AppImage가 모두 준비되면 GitHub Release가 공개된다. 릴리즈 태그와 검증 절차는 [CLAUDE.md의 버전과 릴리즈](CLAUDE.md#버전과-릴리즈)를 참고한다.
+위 명령은 로컬 확인용이다. 배포용 설치 파일은 GitHub Actions가 만든다. PR 담당이 main에 반영된 변경을 모아 새 버전 태그(`v0.2.N`)를 push하면, Actions가 그 커밋으로 macOS arm64 DMG, Windows x64 NSIS 설치 파일, Linux x64 AppImage를 만든다. 세 파일이 모두 올라가면 GitHub Release `v0.2.N (YYYY-MM-DD)`가 공개된다(날짜는 태그를 만든 한국 시간 날짜). 릴리즈 설명은 그 사이 merge된 PR 제목으로 자동 생성된다. 릴리즈 절차, 확인 방법, 설치된 앱 교체는 [CLAUDE.md의 버전과 릴리즈](CLAUDE.md#버전과-릴리즈)를 참고한다.
 
+- 로컬에서 패키징할 때는 `npm ci`로 설치한 실제 `node_modules`를 쓴다. worktree처럼 `node_modules`가 symlink면 Playwright(`playwright`, `playwright-core`)가 패키지에서 빠진다.
 - 패키지에는 빌드 결과(`out/`)와 `package.json`만 들어간다. `.env`, 소스는 포함되지 않는다.
 - 패키징된 앱은 `.env`를 읽지 않는다. CLI 경로는 자동 탐색되거나 설정 파일 `ai.claude.path` / `ai.codex.path`로 지정한다.
 - 아직 **코드 서명이 없다**. macOS에서 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 앱을 우클릭 → 열기.
