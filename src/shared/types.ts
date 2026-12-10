@@ -33,11 +33,15 @@ export interface Bounds {
 }
 
 export interface PageContext {
+  /** The tab it came from. */
+  tabId?: number
   url: string
   title: string
   text: string
   /** Text the user has selected on the page, if any. */
   selection?: string
+  /** The page was still loading and its text couldn't be read in time; `text` is empty. */
+  loading?: boolean
 }
 
 export type CaptureMode = 'visible' | 'full'
@@ -90,7 +94,15 @@ export interface AskOptions {
   agent?: AiAgentId
   /** Send the active tab (URL, title, text, selection) with the question. Default true. */
   includePage?: boolean
+  /**
+   * More tabs sent with the question besides the active one (the chips added with "+ 탭"). They go
+   * even when `includePage` is false. At most MAX_ASK_TABS tabs go in all.
+   */
+  tabIds?: number[]
 }
+
+/** Most tabs one question can carry, the active tab included. */
+export const MAX_ASK_TABS = 6
 
 /**
  * What an agent does during one answer, streamed to the panel as it happens (like Orca's

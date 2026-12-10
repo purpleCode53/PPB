@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AiAgentId, AiAgentInfo, AiEvent, AiUsage, TabInfo } from '@shared/types'
+import { MAX_ASK_TABS, type AiAgentId, type AiAgentInfo, type AiEvent, type AiUsage, type TabInfo } from '@shared/types'
 import { Markdown } from './Markdown'
 import { Favicon } from './TabIcon'
 import { UsageBar } from './UsageBar'
@@ -11,13 +11,29 @@ type Block =
   | { kind: 'tool'; id: string; name: string; input?: unknown; status: 'running' | 'done' | 'failed'; output?: string }
 
 type Message =
-  | { role: 'user'; text: string; page?: { title: string; url: string } }
+  | { role: 'user'; text: string; pages?: { title: string; url: string }[] }
   | { role: 'assistant'; blocks: Block[]; status: 'working' | 'done' | 'stopped' }
   | { role: 'error'; text: string }
 
 type Histories = Partial<Record<AiAgentId, Message[]>>
 
 const SUGGESTIONS = ['이 페이지 핵심만 요약해 줘', '이 페이지에서 깨진 링크 찾아 줘', '이 페이지의 폼을 테스트해 줘']
+const MULTI_SUGGESTIONS = ['선택한 탭들을 표로 비교해 줘', '탭마다 핵심을 한 줄씩 요약해 줘', '공통점과 차이점을 정리해 줘']
+
+/** Shown on a chip whose tab is still loading: its text may not make it in (only URL and title go). */
+function LoadingMark(): React.JSX.Element {
+  return (
+    <span className="chip-loading" title="로딩 중: 2.5초 안에 읽지 못하면 주소와 제목만 보냅니다">
+      로딩 중
+    </span>
+  )
+}
+
+/** A tab's icon for chips and the tab picker. */
+function ChipIcon({ tab }: { tab: TabInfo }): React.JSX.Element {
+  const globe = <span className="chip-globe">◎</span>
+  return tab.favicon ? <Favicon key={tab.favicon} src={tab.favicon} fallback={globe} /> : globe
+}
 
 /** Folds one streamed event into the assistant turn's rows. */
 function applyEvent(blocks: Block[], ev: AiEvent): Block[] {
@@ -119,7 +135,7 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
   )
 }
 
-export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
+export function AiSidebar({ tab, tabs }: { tab: TabInfo | null; tabs: TabInfo[] }): React.JSX.Element {
   const [agents, setAgents] = useState<AiAgentInfo[]>([])
   const [agentId, setAgentId] = useState<AiAgentId>('claude')
   /** Each agent keeps its own conversation (in the panel and in the main process). */
@@ -130,6 +146,10 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
   const [input, setInput] = useState('')
   /** Whether the active tab goes with the question (the chip above the input). */
   const [includePage, setIncludePage] = useState(true)
+  /** Other tabs the user added to go with the question ("+ 탭"). They stay until removed or closed. */
+  const [extraIds, setExtraIds] = useState<number[]>([])
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const pickerRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const pendingRef = useRef<AiAgentId | null>(null)
@@ -142,6 +162,50 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
   const current = agents.find((a) => a.id === agentId)
   const pending = pendingAgent !== null
   const hasPage = !!tab && !tab.isNewTab
+  const activeSent = includePage && hasPage
+  /** Added tabs still open and showing a page. The active one is shown by its own chip instead. */
+  const extras = extraIds
+    .map((id) => tabs.find((t) => t.id === id))
+    .filter((t): t is TabInfo => !!t && !t.isNewTab && !(activeSent && t.id === tab?.id))
+  const sentCount = extras.length + (activeSent ? 1 : 0)
+  /** Tabs the picker offers: open pages not already going with the question. */
+  const pickable = tabs.filter((t) => !t.isNewTab && t.id !== tab?.id && !extraIds.includes(t.id))
+  const canAdd = pickable.length > 0 && sentCount < MAX_ASK_TABS
+
+  // Forget added tabs once they are closed.
+  useEffect(() => {
+    setExtraIds((ids) => {
+      const open = ids.filter((id) => tabs.some((t) => t.id === id))
+      return open.length === ids.length ? ids : open
+    })
+  }, [tabs])
+
+  // Close the tab picker on a click outside it or Escape.
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (!pickerRef.current?.contains(e.target as Node)) setPickerOpen(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setPickerOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [pickerOpen])
+
+  function addTab(id: number): void {
+    setExtraIds((ids) => (ids.includes(id) ? ids : [...ids, id]))
+    setPickerOpen(false)
+    inputRef.current?.focus()
+  }
+
+  function removeTab(id: number): void {
+    setExtraIds((ids) => ids.filter((x) => x !== id))
+  }
 
   useEffect(() => {
     void window.browser.ai.agents().then(({ agents, defaultAgent }) => {
@@ -198,19 +262,29 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
     const question = text.trim()
     if (!question || pending) return
     const id = agentId
-    const withPage = includePage && hasPage
+    const withPage = activeSent
+    const sent = [...(withPage && tab ? [tab] : []), ...extras].slice(0, MAX_ASK_TABS)
     setInput('')
+    setPickerOpen(false)
     stickRef.current = true
     update(id, (list) => [
       ...list,
-      { role: 'user', text: question, page: withPage && tab ? { title: tab.title, url: tab.url } : undefined },
+      {
+        role: 'user',
+        text: question,
+        pages: sent.length ? sent.map((t) => ({ title: t.title, url: t.url })) : undefined
+      },
       { role: 'assistant', blocks: [], status: 'working' }
     ])
     pendingRef.current = id
     setPendingAgent(id)
     const epoch = epochRef.current
     try {
-      const result = await window.browser.ai.ask(question, { agent: id, includePage: withPage })
+      const result = await window.browser.ai.ask(question, {
+        agent: id,
+        includePage: withPage,
+        tabIds: extras.map((t) => t.id)
+      })
       if (epoch === epochRef.current) finish(id, result.stopped ? 'stopped' : 'done')
     } catch (err) {
       if (epoch !== epochRef.current) return
@@ -292,8 +366,8 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
                   브라우저를 직접 클릭·입력하며 확인합니다.
                 </p>
                 <div className="suggestions">
-                  {SUGGESTIONS.map((s) => (
-                    <button key={s} onClick={() => void send(s)} disabled={!hasPage}>
+                  {(sentCount > 1 ? MULTI_SUGGESTIONS : SUGGESTIONS).map((s) => (
+                    <button key={s} onClick={() => void send(s)} disabled={sentCount === 0}>
                       {s}
                     </button>
                   ))}
@@ -305,11 +379,11 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
         {messages.map((m, i) =>
           m.role === 'user' ? (
             <div key={i} className="msg user">
-              {m.page && (
-                <div className="msg-page" title={m.page.url}>
-                  {m.page.title || m.page.url}
+              {m.pages?.map((p, j) => (
+                <div key={j} className="msg-page" title={p.url}>
+                  {p.title || p.url}
                 </div>
-              )}
+              ))}
               {m.text}
             </div>
           ) : m.role === 'assistant' ? (
@@ -329,26 +403,77 @@ export function AiSidebar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
           void send()
         }}
       >
-        {hasPage && tab && (
-          <button
-            type="button"
-            className={`context-chip${includePage ? '' : ' off'}`}
-            onClick={() => setIncludePage((v) => !v)}
-            title={
-              includePage
-                ? '이 탭의 내용과 선택한 텍스트를 함께 보냅니다 (클릭하면 빼기)'
-                : '페이지 없이 질문합니다 (클릭하면 포함)'
-            }
-          >
-            {tab.favicon ? (
-              <Favicon key={tab.favicon} src={tab.favicon} fallback={<span className="chip-globe">◎</span>} />
-            ) : (
-              <span className="chip-globe">◎</span>
-            )}
-            <span className="chip-title">{tab.title || tab.url}</span>
-            <span className="chip-x">{includePage ? '×' : '+'}</span>
-          </button>
-        )}
+        <div className="context-chips">
+          {hasPage && tab && (
+            <button
+              type="button"
+              className={`context-chip${includePage ? '' : ' off'}`}
+              onClick={() => setIncludePage((v) => !v)}
+              title={
+                includePage
+                  ? '지금 보는 탭의 내용과 선택한 텍스트를 함께 보냅니다 (클릭하면 빼기)'
+                  : '지금 보는 탭 없이 질문합니다 (클릭하면 포함)'
+              }
+            >
+              <ChipIcon tab={tab} />
+              <span className="chip-title">{tab.title || tab.url}</span>
+              {tab.isLoading && <LoadingMark />}
+              <span className="chip-x">{includePage ? '×' : '+'}</span>
+            </button>
+          )}
+          {extras.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="context-chip added"
+              onClick={() => removeTab(t.id)}
+              title={`${t.title || t.url} — 함께 보내는 탭 (클릭하면 빼기)`}
+            >
+              <ChipIcon tab={t} />
+              <span className="chip-title">{t.title || t.url}</span>
+              {t.isLoading && <LoadingMark />}
+              <span className="chip-x">×</span>
+            </button>
+          ))}
+          {(canAdd || pickerOpen) && (
+            <div className="tab-picker-anchor" ref={pickerRef}>
+              <button
+                type="button"
+                className="context-chip add"
+                onClick={() => setPickerOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={pickerOpen}
+                title={`다른 탭도 함께 보내기 (최대 ${MAX_ASK_TABS}개)`}
+              >
+                + 탭
+              </button>
+              {pickerOpen && (
+                <div className="tab-picker" role="listbox" aria-label="함께 보낼 탭">
+                  {pickable.length === 0 || !canAdd ? (
+                    <div className="tab-picker-empty">
+                      {canAdd ? '추가할 다른 탭이 없습니다' : `한 번에 ${MAX_ASK_TABS}개 탭까지 보낼 수 있습니다`}
+                    </div>
+                  ) : (
+                    pickable.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className="tab-picker-item"
+                        onClick={() => addTab(t.id)}
+                        title={t.url}
+                      >
+                        <ChipIcon tab={t} />
+                        <span className="chip-title">{t.title || t.url}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <div className="composer-box">
           <textarea
             ref={inputRef}

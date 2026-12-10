@@ -45,11 +45,11 @@ export class ClaudeCliProvider implements AiProvider {
 
   constructor(private readonly options: CliAgentOptions) {}
 
-  async ask({ question, page, onEvent }: AskRequest): Promise<AskResult> {
+  async ask({ question, pages, activeTabId, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
     const proc = await this.ensureProcess()
     if (this.pending) throw new Error(BUSY)
-    const content = this.turns.build(question, page)
+    const content = this.turns.build(question, pages, activeTabId)
     return new Promise<AskResult>((resolve, reject) => {
       this.pending = { resolve, reject, onEvent, stopped: false }
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n')

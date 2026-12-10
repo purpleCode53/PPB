@@ -9,10 +9,15 @@ export const SYSTEM_PROMPT = `You are the AI assistant built into PPB, a web bro
 You can see the page the user is viewing, and you can operate the user's browser tabs through
 the "browser" tools (Playwright).
 
-The page:
-- Each message starts with <page url title> for the user's active tab. Its text is included when
+The pages:
+- Each message starts with a <page url title> for the user's active tab. Its text is included when
   the page changed since the last message; <selection> holds text the user selected on it.
-- For questions about the page, answer straight from <page>; don't use tools when the text is enough.
+- The user can send several tabs with one message: then there is one <page> per tab and the one
+  they are looking at has active="true". Use all of them: compare, combine or pick between them as
+  asked, and say which page (by its title) each point comes from.
+- A <page loading="true" /> was still loading, so its text isn't included. Say so if it matters;
+  look at it with the browser tools only if the request needs that page.
+- For questions about the pages, answer straight from <page>; don't use tools when the text is enough.
 
 The browser tools:
 - Use them when the user asks you to do something (open or navigate, click, fill, compare tabs,
@@ -33,28 +38,36 @@ and anything notable (console errors, broken links).`
 const attr = (v: string): string => v.replace(/[<>"]/g, '')
 
 /**
- * Builds the user turn for one conversation. The page text is sent only when the page changed,
- * so a long chat doesn't resend it every turn; the agent can always look again with the tools.
+ * Builds the user turn for one conversation. A page's text is sent only when it wasn't in the
+ * previous turn, so a long chat doesn't resend it every turn; the agent can always look again with
+ * the tools.
  */
 export class TurnBuilder {
-  private lastPageUrl: string | null = null
+  /** URLs whose text went with the last turn that carried pages. */
+  private lastUrls = new Set<string>()
 
-  build(question: string, page: PageContext | null): string {
-    if (!page) return question
-    const head = `url="${attr(page.url)}" title="${attr(page.title)}"`
-    let context: string
-    if (page.url === this.lastPageUrl) {
-      context = `<page ${head} unchanged="true" />`
-    } else {
-      this.lastPageUrl = page.url
-      context = `<page ${head}>\n${page.text}\n</page>`
-    }
-    if (page.selection) context += `\n<selection>\n${page.selection}\n</selection>`
-    return `${context}\n\n${question}`
+  build(question: string, pages: PageContext[], activeTabId?: number | null): string {
+    if (pages.length === 0) return question
+    const several = pages.length > 1
+    const parts = pages.map((page) => {
+      let head = `url="${attr(page.url)}" title="${attr(page.title)}"`
+      // With one page it is the active tab, as before; with several, say which one the user is on.
+      if (several && page.tabId != null && page.tabId === activeTabId) head += ' active="true"'
+      let context = page.loading
+        ? `<page ${head} loading="true" />`
+        : this.lastUrls.has(page.url)
+          ? `<page ${head} unchanged="true" />`
+          : `<page ${head}>\n${page.text}\n</page>`
+      if (page.selection) context += `\n<selection>\n${page.selection}\n</selection>`
+      return context
+    })
+    // A loading page's text never went out, so it is sent in full next time.
+    this.lastUrls = new Set(pages.filter((p) => !p.loading).map((p) => p.url))
+    return `${parts.join('\n')}\n\n${question}`
   }
 
-  /** The conversation is gone; the next turn resends the page. */
+  /** The conversation is gone; the next turn resends the pages. */
   forget(): void {
-    this.lastPageUrl = null
+    this.lastUrls.clear()
   }
 }

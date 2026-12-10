@@ -120,7 +120,7 @@ export function App(): React.JSX.Element {
         {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
         <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
           {sidebarOpen && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onReset={resetSidebarWidth} />}
-          <AiSidebar tab={active} />
+          <AiSidebar tab={active} tabs={state.tabs} />
         </div>
         {overviewOpen && (
           <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
