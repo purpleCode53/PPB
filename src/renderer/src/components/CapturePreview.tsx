@@ -5,12 +5,14 @@ import { errorMessage } from '../errorMessage'
 interface Props {
   preview: Preview
   onClose: () => void
+  /** Hands the capture to the AI panel and closes the preview. Absent when the AI can't take images. */
+  onAskAi?: (id: number) => Promise<void>
 }
 
 type Status = { kind: 'saved'; path: string } | { kind: 'copied' } | { kind: 'error'; message: string } | null
 
 /** Shows a fresh capture; nothing is saved or copied until the user picks an action. */
-export function CapturePreview({ preview, onClose }: Props): React.JSX.Element {
+export function CapturePreview({ preview, onClose, onAskAi }: Props): React.JSX.Element {
   const api = window.browser.capture
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
@@ -80,6 +82,15 @@ export function CapturePreview({ preview, onClose }: Props): React.JSX.Element {
             {status?.kind === 'error' && `실패: ${status.message}`}
           </span>
           <button onClick={onClose}>닫기</button>
+          {onAskAi && (
+            <button
+              disabled={busy}
+              onClick={() => void run(async () => (await onAskAi(preview.id), null))}
+              title="이 캡처를 AI 패널에 첨부하고 질문합니다"
+            >
+              AI에게 묻기
+            </button>
+          )}
           <button disabled={busy} onClick={() => void copy()}>
             클립보드 복사
           </button>

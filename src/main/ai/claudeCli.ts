@@ -45,11 +45,18 @@ export class ClaudeCliProvider implements AiProvider {
 
   constructor(private readonly options: CliAgentOptions) {}
 
-  async ask({ question, pages, activeTabId, onEvent }: AskRequest): Promise<AskResult> {
+  async ask({ question, pages, activeTabId, images, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
     const proc = await this.ensureProcess()
     if (this.pending) throw new Error(BUSY)
-    const content = this.turns.build(question, pages, activeTabId)
+    const text = this.turns.build(question, pages, activeTabId)
+    // stream-json takes Messages API content: images as base64 blocks before the text.
+    const content = images?.length
+      ? [
+          ...images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } })),
+          { type: 'text', text }
+        ]
+      : text
     return new Promise<AskResult>((resolve, reject) => {
       this.pending = { resolve, reject, onEvent, stopped: false }
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n')

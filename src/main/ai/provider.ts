@@ -1,5 +1,6 @@
 import type { AiAgentId, AiEvent, AskResult, PageContext } from '@shared/types'
 import type { McpStdioServer } from '../automation/playwrightMcp'
+import type { AiImage } from './attachments'
 
 export type { AiAgentId, AiEvent, AskResult } from '@shared/types'
 
@@ -14,6 +15,8 @@ export interface AskRequest {
   pages: PageContext[]
   /** The tab the user is looking at, so the prompt can mark it among several. */
   activeTabId?: number | null
+  /** Captures the user attached, in order (already scaled/tiled for the model). */
+  images?: AiImage[]
   /** Everything the agent does while answering: text, reasoning, tool calls. */
   onEvent: (event: AiEvent) => void
 }

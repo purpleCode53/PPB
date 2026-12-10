@@ -84,7 +84,9 @@ const api: BrowserApi = {
     save: (id) => ipcRenderer.invoke(IPC.captureSave, id),
     copy: (id) => ipcRenderer.invoke(IPC.captureCopy, id),
     discard: (id) => ipcRenderer.invoke(IPC.captureDiscard, id),
-    reveal: (path) => ipcRenderer.invoke(IPC.captureReveal, path)
+    reveal: (path) => ipcRenderer.invoke(IPC.captureReveal, path),
+    attachToAi: (id) => ipcRenderer.invoke(IPC.captureAttachToAi, id),
+    discardAttachment: (id) => ipcRenderer.invoke(IPC.captureDiscardAttachment, id)
   }
 }
 

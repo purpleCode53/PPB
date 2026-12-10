@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { PasswordOffer } from '@shared/types'
 import { PasswordBar } from './components/PasswordBar'
 import { PasswordManager } from './components/PasswordManager'
-import type { CapturePreview as Preview, TabsState } from '@shared/types'
+import type { AiAttachment, CapturePreview as Preview, TabsState } from '@shared/types'
 import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
 import { AiSidebar } from './components/AiSidebar'
@@ -18,6 +18,9 @@ export function App(): React.JSX.Element {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth, resetSidebarWidth] = useSidebarWidth()
   const [preview, setPreview] = useState<Preview | null>(null)
+  /** Captures waiting in the AI panel's input (sent with the next question). */
+  const [aiAttachments, setAiAttachments] = useState<AiAttachment[]>([])
+  const [aiFocus, setAiFocus] = useState(0)
   const contentRef = useRef<HTMLDivElement>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findFocus, setFindFocus] = useState(0)
@@ -116,6 +119,14 @@ export function App(): React.JSX.Element {
     })
   }, [])
 
+  const askAiAboutCapture = useCallback(async (id: number) => {
+    const attachment = await window.browser.capture.attachToAi(id)
+    setAiAttachments((list) => [...list, attachment])
+    setPreview(null)
+    setSidebarOpen(true)
+    setAiFocus((n) => n + 1)
+  }, [])
+
   return (
     <div className="app">
       <TabBar state={state} />
@@ -151,13 +162,21 @@ export function App(): React.JSX.Element {
         {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
         <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
           {sidebarOpen && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onReset={resetSidebarWidth} />}
-          <AiSidebar tab={active} tabs={state.tabs} />
+          <AiSidebar
+            tab={active}
+            tabs={state.tabs}
+            attachments={aiAttachments}
+            onAttachmentsChange={setAiAttachments}
+            focusToken={aiFocus}
+          />
         </div>
         {overviewOpen && (
           <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
         )}
       </div>
-      {preview && <CapturePreview key={preview.id} preview={preview} onClose={closePreview} />}
+      {preview && (
+        <CapturePreview key={preview.id} preview={preview} onClose={closePreview} onAskAi={askAiAboutCapture} />
+      )}
       {passwordsOpen && <PasswordManager onClose={() => setPasswordsOpen(false)} />}
     </div>
   )
