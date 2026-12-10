@@ -2,6 +2,12 @@
 set -euo pipefail
 
 tag="v${VERSION:?}"
+# Release name carries the KST date chosen in the validate job; the tag stays vX.Y.Z.
+title="$tag (${RELEASE_DATE:?})"
+[[ "$RELEASE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || {
+  echo "Invalid RELEASE_DATE: $RELEASE_DATE" >&2
+  exit 1
+}
 repo="repos/${GITHUB_REPOSITORY:?}"
 marker="<!-- ppb-release-run:${GITHUB_RUN_ID:?} tag-object:${TAG_OBJECT:?} -->"
 installers=(
@@ -31,7 +37,7 @@ release=$(gh api --paginate "$repo/releases?per_page=100" |
     if length == 0 then empty elif length == 1 then .[0] else error("duplicate release") end')
 
 if [[ -z "$release" ]]; then
-  gh release create "$tag" --verify-tag --draft --generate-notes --title "$tag" --notes "$marker"
+  gh release create "$tag" --verify-tag --draft --generate-notes --title "$title" --notes "$marker"
 else
   if [[ "$(jq -r .draft <<< "$release")" == false ]]; then
     echo "Release $tag already exists. Leaving it intact."
@@ -54,4 +60,4 @@ for installer in "${installers[@]}"; do
   ' <<< "$assets" >/dev/null
 done
 verify_tag
-gh api --method PATCH "$repo/releases/$release_id" -F draft=false --jq .html_url
+gh api --method PATCH "$repo/releases/$release_id" -f name="$title" -F draft=false --jq .html_url
