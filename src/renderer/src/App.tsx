@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { PasswordOffer } from '@shared/types'
+import { PasswordBar } from './components/PasswordBar'
+import { PasswordManager } from './components/PasswordManager'
 import type { CapturePreview as Preview, TabsState } from '@shared/types'
 import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
@@ -20,6 +23,22 @@ export function App(): React.JSX.Element {
   const [findFocus, setFindFocus] = useState(0)
   const [findStep, setFindStep] = useState({ token: 0, forward: true })
   const [overviewOpen, setOverviewOpen] = useState(false)
+  const [passwordsOpen, setPasswordsOpen] = useState(false)
+  /** Unanswered "save password?" offers, one per tab. */
+  const [offers, setOffers] = useState<Record<number, PasswordOffer>>({})
+
+  useEffect(
+    () => window.browser.passwords.onOffer((offer) => setOffers((o) => ({ ...o, [offer.tabId]: offer }))),
+    []
+  )
+  // Drop offers of tabs that are gone.
+  useEffect(() => {
+    setOffers((o) => {
+      const open = new Set(state.tabs.map((t) => t.id))
+      const kept = Object.values(o).filter((offer) => open.has(offer.tabId))
+      return kept.length === Object.keys(o).length ? o : Object.fromEntries(kept.map((x) => [x.tabId, x]))
+    })
+  }, [state.tabs])
   const previewOpen = preview !== null
 
   useEffect(() => {
@@ -36,6 +55,7 @@ export function App(): React.JSX.Element {
     () =>
       window.browser.onCommand((command) => {
         if (command === 'tab-overview') return setOverviewOpen((open) => !open)
+        if (command === 'passwords') return setPasswordsOpen(true)
         if (command !== 'find' && command !== 'find-next' && command !== 'find-previous') return
         // Opening the bar already searches for the last query, so only step when it was open.
         if (command !== 'find' && findOpenRef.current) {
@@ -60,7 +80,7 @@ export function App(): React.JSX.Element {
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const loadError = active?.loadError ?? null
   // The native page view is drawn above all HTML; shrink it away while HTML must show there.
-  const hidePage = previewOpen || overviewOpen || loadError !== null
+  const hidePage = previewOpen || overviewOpen || passwordsOpen || loadError !== null
 
   // The page itself is a native WebContentsView; keep it aligned with the empty content area.
   useLayoutEffect(() => {
@@ -109,6 +129,15 @@ export function App(): React.JSX.Element {
       />
       <BookmarksBar activeTabId={state.activeId} />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
+      {state.activeId !== null && offers[state.activeId] && (
+        <PasswordBar
+          key={offers[state.activeId].id}
+          offer={offers[state.activeId]}
+          onDone={() =>
+            setOffers(({ [state.activeId as number]: _done, ...rest }) => rest)
+          }
+        />
+      )}
       <div className="main" style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
         <div className="content" ref={contentRef}>
           {loadError && active && (
@@ -129,6 +158,7 @@ export function App(): React.JSX.Element {
         )}
       </div>
       {preview && <CapturePreview key={preview.id} preview={preview} onClose={closePreview} />}
+      {passwordsOpen && <PasswordManager onClose={() => setPasswordsOpen(false)} />}
     </div>
   )
 }

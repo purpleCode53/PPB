@@ -132,7 +132,9 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
         { type: 'separator' },
         { label: '찾기...', accelerator: 'CmdOrCtrl+F', click: toUi('find') },
         { label: '다음 찾기', accelerator: 'CmdOrCtrl+G', click: toUi('find-next') },
-        { label: '이전 찾기', accelerator: 'CmdOrCtrl+Shift+G', click: toUi('find-previous') }
+        { label: '이전 찾기', accelerator: 'CmdOrCtrl+Shift+G', click: toUi('find-previous') },
+        { type: 'separator' },
+        { label: '비밀번호 관리자...', click: toUi('passwords') }
       ]
     },
     {

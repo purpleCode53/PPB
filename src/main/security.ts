@@ -99,6 +99,59 @@ export function on(channel: string, listener: (event: IpcMainEvent, ...args: any
   })
 }
 
+// ---- IPC from web pages in tabs (the tab preload, src/preload/tab.ts) ----
+
+/** Who sent a tab message: the tab, and the web origin of its page as the browser sees it. */
+export interface TabSender {
+  tabId: number
+  origin: string
+}
+
+/** Maps a webContents to its tab id; set by whoever owns the tabs (index.ts). */
+let tabIdOf: (contents: WebContents) => number | undefined = () => undefined
+
+export function setTabResolver(resolve: (contents: WebContents) => number | undefined): void {
+  tabIdOf = resolve
+}
+
+/**
+ * The sender of a tab message, or null unless it is the top frame of a tab showing an http(s)
+ * page. The origin comes from the frame's URL, never from what the page sends.
+ */
+function tabSender(event: IpcMainEvent | IpcMainInvokeEvent): TabSender | null {
+  if (uiContents.has(event.sender.id)) return null
+  const tabId = tabIdOf(event.sender)
+  const frame = event.senderFrame
+  if (tabId === undefined || !frame || frame !== event.sender.mainFrame) return null
+  try {
+    const url = new URL(frame.url)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    return { tabId, origin: url.origin }
+  } catch {
+    return null
+  }
+}
+
+/** `ipcMain.handle` for tab pages: rejects anything but a tab's top frame on an http(s) page. */
+export function handleFromTab(
+  channel: string,
+  listener: (sender: TabSender, ...args: unknown[]) => unknown
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    const sender = tabSender(event)
+    if (!sender) throw new Error(`Blocked IPC "${channel}" from an untrusted sender`)
+    return listener(sender, ...args)
+  })
+}
+
+/** `ipcMain.on` for tab pages: ignores anything but a tab's top frame on an http(s) page. */
+export function onFromTab(channel: string, listener: (sender: TabSender, ...args: unknown[]) => void): void {
+  ipcMain.on(channel, (event, ...args) => {
+    const sender = tabSender(event)
+    if (sender) listener(sender, ...args)
+  })
+}
+
 // ---- OS permissions requested by web pages ----
 
 /** Harmless or user-gesture-bound; granted without asking. */

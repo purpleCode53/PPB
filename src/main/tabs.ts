@@ -31,12 +31,15 @@ const PAGE_READ_TIMEOUT_MS = 2500
 /**
  * Every tab's page runs with these; popups created by Electron get them too.
  * HTML fullscreen doesn't resize the window by itself: TabManager does it (see WindowFullscreen).
+ * The preload runs in its own isolated world and exposes nothing to the page; it only handles
+ * login forms (src/preload/tab.ts, src/main/passwords.ts).
  */
 const TAB_WEB_PREFERENCES = {
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
-  disableHtmlFullscreenWindowResize: true
+  disableHtmlFullscreenWindowResize: true,
+  preload: join(__dirname, '../preload/tab.js')
 } as const
 /** URLs a page-created popup may start at (`window.open('', name)` opens about:blank first). */
 const POPUP_URL = /^(https?:|about:blank$)/i
@@ -491,6 +494,12 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   get activeTabId(): number | null {
     return this.activeId
+  }
+
+  /** The tab showing `wc`, if it is one of this window's tabs. */
+  idOf(wc: WebContents): number | undefined {
+    for (const tab of this.tabs.values()) if (tab.wc === wc) return tab.id
+    return undefined
   }
 
   webContentsOf(id: number): WebContents | undefined {

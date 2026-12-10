@@ -1,5 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type AiEvent, type Bookmark, type BrowserApi, type FindResult, type TabsState, type UiCommand } from '@shared/types'
+import {
+  IPC,
+  type AiEvent,
+  type Bookmark,
+  type BrowserApi,
+  type FindResult,
+  type PasswordOffer,
+  type TabsState,
+  type UiCommand
+} from '@shared/types'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -55,6 +64,16 @@ const api: BrowserApi = {
     onResult: (listener) => listen<FindResult>(IPC.findResult, listener)
   },
   onCommand: (listener) => listen<UiCommand>(IPC.uiCommand, listener),
+  passwords: {
+    list: () => ipcRenderer.invoke(IPC.pwList),
+    reveal: (id) => ipcRenderer.invoke(IPC.pwReveal, id),
+    copy: (id) => ipcRenderer.invoke(IPC.pwCopy, id),
+    remove: (id) => ipcRenderer.invoke(IPC.pwRemove, id),
+    removeNeverSave: (origin) => ipcRenderer.invoke(IPC.pwRemoveNeverSave, origin),
+    answerOffer: (id, answer) => ipcRenderer.invoke(IPC.pwAnswerOffer, id, answer),
+    onOffer: (listener) => listen<PasswordOffer>(IPC.pwOffer, listener),
+    onChanged: (listener) => listen<void>(IPC.pwChanged, listener)
+  },
   capture: {
     showMenu: (x, y) => ipcRenderer.invoke(IPC.captureMenu, x, y),
     onStarted: (listener) => listen<void>(IPC.captureStarted, () => listener()),
