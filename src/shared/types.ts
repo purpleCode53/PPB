@@ -171,6 +171,8 @@ export type AiEvent =
   | { type: 'thinking'; text: string }
   | { type: 'tool-start'; id: string; name: string; input?: unknown }
   | { type: 'tool-end'; id: string; ok: boolean; output?: string }
+  /** The agent's tab arrived on a site (first time this answer); `known` = within the allowed scope. */
+  | { type: 'site'; origin: string; url: string; known: boolean }
 
 /** A plan usage window the CLI reports (e.g. Claude's 5-hour and weekly limits). */
 export interface AiUsageLimit {
@@ -204,6 +206,45 @@ export interface AskResult {
   /** The user pressed stop before the agent finished. */
   stopped: boolean
 }
+
+/** What kind of hard-to-undo action an agent was about to take (see src/main/safety). */
+export type RiskKind =
+  | 'payment'
+  | 'send'
+  | 'login'
+  | 'password'
+  | 'submit'
+  | 'delete'
+  | 'upload'
+  | 'download'
+  | 'dialog'
+  | 'frame'
+  | 'script'
+  | 'navigate'
+
+/**
+ * The app stopped an agent right before a risky action and asks the user. Decided by the main
+ * process from the real tool call and the element/page it targets, not from what the agent says.
+ */
+export interface ConfirmRequest {
+  id: string
+  agent: AiAgentId
+  kind: RiskKind
+  /** One line: what is about to happen, e.g. `'구매하기' 버튼 클릭`. */
+  title: string
+  /** The site it happens on (page origin), e.g. `https://shop.example.com`. */
+  origin: string
+  /** Where data goes when that differs from `origin` (a form's action, a link, a new site). */
+  target?: string
+  /** Extra lines: files, script code, form fields, the dialog text. */
+  details?: string[]
+  /** The agent's tool call that led here, as the panel labels it (e.g. `browser_click`). */
+  tool?: string
+  /** Why PPB counts it as risky, e.g. `제출 버튼 · POST 폼`. */
+  reason: string
+}
+
+export type ConfirmAnswer = { allow: true } | { allow: false; reason?: string }
 
 /** A saved AI-panel command: typing `/name` in the composer expands to `prompt`. */
 export interface SavedCommand {
@@ -252,6 +293,16 @@ export interface BrowserApi {
     stop(): Promise<void>
     /** Starts new conversations (all agents). */
     reset(): Promise<void>
+    /**
+     * Stops the agent at once and takes its hands off the browser: browser access is cut before the
+     * answer winds down, and it stays cut until the next question, so the user can carry on in the tab.
+     */
+    takeOver(): Promise<void>
+    /** The agent is waiting for the user before a risky action. */
+    onConfirm(listener: (request: ConfirmRequest) => void): () => void
+    /** A confirmation went away without an answer from this panel (stop, take over, ...). */
+    onConfirmDone(listener: (id: string) => void): () => void
+    answerConfirm(id: string, answer: ConfirmAnswer): Promise<void>
   }
   find: {
     /** Searches the active tab. `newSearch` starts over; otherwise steps to the next/previous match. */
@@ -339,6 +390,10 @@ export const IPC = {
   aiEvent: 'ai:event',
   aiStop: 'ai:stop',
   aiReset: 'ai:reset',
+  aiTakeOver: 'ai:take-over',
+  aiConfirm: 'ai:confirm',
+  aiConfirmDone: 'ai:confirm-done',
+  aiConfirmAnswer: 'ai:confirm-answer',
   findStart: 'find:start',
   findStop: 'find:stop',
   findResult: 'find:result',

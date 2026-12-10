@@ -7,6 +7,7 @@ import {
   type Bounds,
   type CaptureMode,
   type CapturePreview,
+  type ConfirmAnswer,
   type PageContext
 } from '@shared/types'
 import { MAX_TABS_TEXT, TabManager } from './tabs'
@@ -14,7 +15,7 @@ import { createAiProvider, listAgents, type AiProvider } from './ai'
 import { Automation } from './automation'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
-import { registerPasswordIpc } from './passwords'
+import { registerPasswordIpc, setPasswordAutofillBlocked } from './passwords'
 import { registerCommandsIpc } from './commands'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
@@ -76,7 +77,7 @@ function createWindow(): void {
       })
     }
   })
-  automation = new Automation(tabs)
+  automation = new Automation(tabs, () => (win.isDestroyed() ? null : win.webContents))
   if (loadSettings().automation.exposeEndpoint) {
     void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
   }
@@ -142,7 +143,9 @@ function registerIpc(): void {
         if (!automation) throw new Error('브라우저 창이 없습니다.')
         return automation.browserMcp(agent)
       },
-      setBusy: (agent, busy) => automation?.setBusy(agent, busy)
+      setBusy: (agent, busy) => automation?.setBusy(agent, busy),
+      reviewTool: async (agent, tool, input, options) =>
+        automation ? automation.reviewTool(agent, tool, input, options) : { allow: false, reason: '브라우저 창이 없습니다.' }
     })
     // Attachments are consumed here, sent or not: the chat keeps only their thumbnails.
     const images = options.attachments?.length ? takeAttachments(options.attachments) : []
@@ -168,6 +171,10 @@ function registerIpc(): void {
     const pages = gathered.filter((p): p is PageContext => !!p)
     // The selection belongs to the tab the user is looking at; leftovers in other tabs would confuse.
     for (const p of pages) if (p.tabId !== activeId) delete p.selection
+    // The agent may move freely among the sites of the user's open tabs and the ones the question
+    // names; any other site waits for the user (src/main/safety).
+    const agentId = options.agent ?? loadSettings().ai.defaultAgent
+    automation?.safety.setScope(agentId, tabs?.getState().tabs.map((t) => t.url) ?? [], question)
     return ai.ask({
       question: images.length ? `${imageNote(images.length)}\n\n${question}` : question,
       agent: options.agent,
@@ -181,11 +188,27 @@ function registerIpc(): void {
   })
   handle(IPC.aiStop, () => {
     cancelGather?.()
+    // A pending confirmation is refused with the answer: the agent is told no, not left hanging.
+    automation?.safety.cancel('사용자가 답변을 중단했습니다.')
     ai?.stop()
+  })
+  // 멈추기: unlike ■ (which lets the agent wind down and keep its browser connection), the agent
+  // loses the tabs first, at once, and gets them back only with the next question.
+  handle(IPC.aiTakeOver, () => {
+    cancelGather?.()
+    automation?.takeOver()
+    ai?.stop()
+  })
+  handle(IPC.aiConfirmAnswer, (_e, id: string, answer: ConfirmAnswer) => {
+    if (typeof id !== 'string' || !answer || typeof answer !== 'object') return
+    const reason = !answer.allow && typeof answer.reason === 'string' ? answer.reason.slice(0, 1000) : undefined
+    automation?.safety.answer(id, answer.allow === true ? { allow: true } : { allow: false, reason })
   })
   handle(IPC.aiReset, () => {
     cancelGather?.()
     clearAttachments()
+    automation?.safety.cancel('새 대화를 시작했습니다.')
+    automation?.safety.forgetSites()
     ai?.reset()
   })
   on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
@@ -327,6 +350,8 @@ app.whenReady().then(() => {
   registerIpc()
   setTabResolver((contents) => tabs?.idOf(contents))
   registerPasswordIpc()
+  // Saved passwords are never offered or filled while an AI agent may be driving the tabs.
+  setPasswordAutofillBlocked(() => automation?.agentBusy() ?? false)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

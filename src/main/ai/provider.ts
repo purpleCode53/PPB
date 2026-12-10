@@ -1,4 +1,4 @@
-import type { AiAgentId, AiEvent, AskResult, PageContext } from '@shared/types'
+import type { AiAgentId, AiEvent, AskResult, ConfirmAnswer, PageContext } from '@shared/types'
 import type { McpStdioServer } from '../automation/playwrightMcp'
 import type { AiImage } from './attachments'
 
@@ -37,12 +37,28 @@ export interface AiProvider {
 /** Starts (if needed) the CDP bridge and returns the Playwright MCP server attached to PPB's tabs. */
 export type BrowserMcpFactory = () => Promise<McpStdioServer>
 
+/** PPB's decision on one tool call (`mcp__browser__browser_click`, `browser_click`, ...) before it runs. */
+export type ToolReviewer = (tool: string, input: unknown, options?: ToolReviewOptions) => Promise<ToolReview>
+
+export interface ToolReviewOptions {
+  /**
+   * On a refusal, let the call through to the browser MCP server and have PPB's MCP filter answer
+   * it with the refusal (and the user's reason) as the tool's result, so the model reads why.
+   */
+  refuseInTool?: boolean
+}
+
+/** `refusedInTool`: the MCP filter will answer the call with the refusal; let the call go ahead. */
+export type ToolReview = ConfirmAnswer & { refusedInTool?: boolean }
+
 /** The browser's tabs as the agents share them. */
 export interface BrowserAccess {
   /** Playwright MCP for one agent; each agent connects to the CDP bridge under its own name. */
   mcp(agent: AiAgentId): Promise<McpStdioServer>
   /** An answering agent keeps the tabs; an idle agent's connection yields to the next agent. */
   setBusy(agent: AiAgentId, busy: boolean): void
+  /** PPB's safety rules for a tool call; risky ones ask the user. */
+  reviewTool(agent: AiAgentId, tool: string, input: unknown, options?: ToolReviewOptions): Promise<ToolReview>
 }
 
 export const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'

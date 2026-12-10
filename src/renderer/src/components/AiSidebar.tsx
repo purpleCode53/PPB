@@ -13,16 +13,19 @@ import { Favicon } from './TabIcon'
 import { UsageBar } from './UsageBar'
 import { useSlashCommands } from './SlashCommands'
 import { AttachmentChips, AttachmentThumb } from './AiAttachments'
+import { ConfirmCard, useConfirmations } from './ConfirmCard'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; id: string; name: string; input?: unknown; status: 'running' | 'done' | 'failed'; output?: string }
+  /** The agent's tab arrived on a site; `known` = one of the user's tabs' sites or an approved one. */
+  | { kind: 'site'; origin: string; url: string; known: boolean }
 
 type Message =
   | { role: 'user'; text: string; pages?: { title: string; url: string }[]; images?: Uint8Array[] }
-  | { role: 'assistant'; blocks: Block[]; status: 'working' | 'done' | 'stopped' }
+  | { role: 'assistant'; blocks: Block[]; status: 'working' | 'done' | 'stopped' | 'taken-over' }
   | { role: 'error'; text: string }
 
 type Histories = Partial<Record<AiAgentId, Message[]>>
@@ -63,6 +66,8 @@ function applyEvent(blocks: Block[], ev: AiEvent): Block[] {
       return blocks.map((b) =>
         b.kind === 'tool' && b.id === ev.id ? { ...b, status: ev.ok ? 'done' : 'failed', output: ev.output } : b
       )
+    case 'site':
+      return [...blocks, { kind: 'site', origin: ev.origin, url: ev.url, known: ev.known }]
     case 'usage':
       return blocks // shown in the usage bar, not the transcript
   }
@@ -130,6 +135,13 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
             <summary>생각</summary>
             <Markdown text={b.text} />
           </details>
+        ) : b.kind === 'site' ? (
+          <div key={i} className={`site-row${b.known ? '' : ' new'}`} title={b.url}>
+            <span className="tool-icon">↪</span>
+            <span className="tool-label">
+              {b.known ? '사이트' : '새 사이트'} · {b.origin}
+            </span>
+          </div>
         ) : (
           <ToolRow key={b.id} block={b} />
         )
@@ -141,6 +153,9 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
         </div>
       )}
       {message.status === 'stopped' && <div className="turn-status">중단됨</div>}
+      {message.status === 'taken-over' && (
+        <div className="turn-status">멈춤 · 에이전트가 브라우저를 놓았습니다. 탭을 직접 조작할 수 있습니다.</div>
+      )}
     </div>
   )
 }
@@ -153,6 +168,10 @@ interface SidebarProps {
   onAttachmentsChange?: (attachments: AiAttachment[]) => void
   /** Bumped to move focus to the input (after attaching a capture). */
   focusToken?: number
+  /** Bumped when 멈추기 was pressed outside the panel (the toolbar), so the turn shows it. */
+  takeOverToken?: number
+  /** The agent answering (it may be driving the tabs), or null. */
+  onBusyChange?: (agent: string | null) => void
 }
 
 export function AiSidebar({
@@ -160,7 +179,9 @@ export function AiSidebar({
   tabs,
   attachments = [],
   onAttachmentsChange,
-  focusToken = 0
+  focusToken = 0,
+  takeOverToken = 0,
+  onBusyChange
 }: SidebarProps): React.JSX.Element {
   const [agents, setAgents] = useState<AiAgentInfo[]>([])
   const [agentId, setAgentId] = useState<AiAgentId>('claude')
@@ -183,6 +204,9 @@ export function AiSidebar({
   const epochRef = useRef(0)
   /** Follow the bottom only while the user hasn't scrolled up to read. */
   const stickRef = useRef(true)
+  /** Set by 멈추기, so the stopped turn says the browser is the user's now. */
+  const takenOverRef = useRef(false)
+  const [confirms, dropConfirm] = useConfirmations()
 
   const slash = useSlashCommands(input, setInput, inputRef)
   const messages = histories[agentId] ?? []
@@ -236,6 +260,15 @@ export function AiSidebar({
 
   const imagesBlocked = attachments.length > 0 && current?.images === false
 
+  const busyLabel = pendingAgent ? (agents.find((a) => a.id === pendingAgent)?.label ?? pendingAgent) : null
+  useEffect(() => {
+    onBusyChange?.(busyLabel)
+  }, [busyLabel, onBusyChange])
+
+  useEffect(() => {
+    if (takeOverToken) takenOverRef.current = true
+  }, [takeOverToken])
+
   useEffect(() => {
     void window.browser.ai.agents().then(({ agents, defaultAgent }) => {
       setAgents(agents)
@@ -283,7 +316,7 @@ export function AiSidebar({
   }
 
   /** Marks the agent's working turn as finished, and appends the error if there was one. */
-  function finish(id: AiAgentId, status: 'done' | 'stopped', error?: string): void {
+  function finish(id: AiAgentId, status: 'done' | 'stopped' | 'taken-over', error?: string): void {
     update(id, (list) => {
       const next = list.map((m, i): Message =>
         i === list.length - 1 && m.role === 'assistant' && m.status === 'working' ? { ...m, status } : m
@@ -319,6 +352,7 @@ export function AiSidebar({
     ])
     pendingRef.current = id
     setPendingAgent(id)
+    takenOverRef.current = false
     const epoch = epochRef.current
     try {
       const result = await window.browser.ai.ask(question, {
@@ -327,9 +361,10 @@ export function AiSidebar({
         tabIds: extras.map((t) => t.id),
         attachments: images.map((a) => a.id)
       })
-      if (epoch === epochRef.current) finish(id, result.stopped ? 'stopped' : 'done')
+      if (epoch === epochRef.current) finish(id, takenOverRef.current ? 'taken-over' : result.stopped ? 'stopped' : 'done')
     } catch (err) {
       if (epoch !== epochRef.current) return
+      if (takenOverRef.current) return finish(id, 'taken-over')
       // ipcRenderer.invoke wraps main-process errors: "Error invoking remote method 'ai:ask': Error: ..."
       const message = String(err instanceof Error ? err.message : err).replace(
         /^Error invoking remote method '[^']+': (Error: )?/,
@@ -345,6 +380,12 @@ export function AiSidebar({
 
   function stop(): void {
     void window.browser.ai.stop()
+  }
+
+  /** 멈추기: cut the agent off the browser now and leave the tab to the user. */
+  function takeOver(): void {
+    takenOverRef.current = true
+    void window.browser.ai.takeOver()
   }
 
   async function newChat(): Promise<void> {
@@ -449,6 +490,14 @@ export function AiSidebar({
         )}
       </div>
 
+      {confirms.length > 0 && (
+        <div className="confirm-stack">
+          {confirms.map((r) => (
+            <ConfirmCard key={r.id} request={r} onDone={() => dropConfirm(r.id)} onTakeOver={takeOver} />
+          ))}
+        </div>
+      )}
+
       <form
         className="composer"
         onSubmit={(e) => {
@@ -456,6 +505,14 @@ export function AiSidebar({
           void send()
         }}
       >
+        {busyLabel && (
+          <div className="agent-driving">
+            <span>{busyLabel}가 답변 중 · 브라우저를 조작할 수 있습니다</span>
+            <button type="button" onClick={takeOver} title="에이전트를 바로 멈추고 브라우저를 직접 조작합니다 (■ 중단과 달리 브라우저 연결도 끊음)">
+              멈추고 직접 하기
+            </button>
+          </div>
+        )}
         <div className="context-chips">
           {hasPage && tab && (
             <button

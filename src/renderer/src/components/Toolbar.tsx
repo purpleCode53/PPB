@@ -11,6 +11,10 @@ interface Props {
   onCaptured: (preview: CapturePreview) => void
   overviewOpen: boolean
   onToggleOverview: () => void
+  /** The AI agent answering (it may be driving the tabs), or null. */
+  aiBusy?: string | null
+  /** Stops the agent at once and hands the browser back to the user. */
+  onTakeOver?: () => void
 }
 
 export function Toolbar({
@@ -19,7 +23,9 @@ export function Toolbar({
   onToggleSidebar,
   onCaptured,
   overviewOpen,
-  onToggleOverview
+  onToggleOverview,
+  aiBusy,
+  onTakeOver
 }: Props): React.JSX.Element {
   const api = window.browser.tabs
   const [input, setInput] = useState('')
@@ -137,6 +143,15 @@ export function Toolbar({
           <rect x="9" y="9" width="5" height="4.5" rx="1" />
         </svg>
       </button>
+      {aiBusy && (
+        <button
+          className="ai-driving-pill"
+          onClick={onTakeOver}
+          title="에이전트를 바로 멈추고 브라우저를 직접 조작합니다"
+        >
+          {aiBusy} 작업 중 · 멈추기
+        </button>
+      )}
       <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label="AI 패널">
         AI
       </button>

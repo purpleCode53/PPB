@@ -27,6 +27,15 @@ export function App(): React.JSX.Element {
   const [findStep, setFindStep] = useState({ token: 0, forward: true })
   const [overviewOpen, setOverviewOpen] = useState(false)
   const [passwordsOpen, setPasswordsOpen] = useState(false)
+  /** The AI agent answering right now (it may be driving the tabs), for the toolbar's 멈추기. */
+  const [aiBusy, setAiBusy] = useState<string | null>(null)
+  const [takeOverToken, setTakeOverToken] = useState(0)
+  const takeOver = useCallback(() => {
+    setTakeOverToken((n) => n + 1)
+    void window.browser.ai.takeOver()
+  }, [])
+  // A risky action waits for the user: make sure the panel with the question is visible.
+  useEffect(() => window.browser.ai.onConfirm(() => setSidebarOpen(true)), [])
   /** Unanswered "save password?" offers, one per tab. */
   const [offers, setOffers] = useState<Record<number, PasswordOffer>>({})
 
@@ -137,6 +146,8 @@ export function App(): React.JSX.Element {
         onCaptured={setPreview}
         overviewOpen={overviewOpen}
         onToggleOverview={() => setOverviewOpen((open) => !open)}
+        aiBusy={aiBusy}
+        onTakeOver={takeOver}
       />
       <BookmarksBar activeTabId={state.activeId} />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
@@ -168,6 +179,8 @@ export function App(): React.JSX.Element {
             attachments={aiAttachments}
             onAttachmentsChange={setAiAttachments}
             focusToken={aiFocus}
+            takeOverToken={takeOverToken}
+            onBusyChange={setAiBusy}
           />
         </div>
         {overviewOpen && (

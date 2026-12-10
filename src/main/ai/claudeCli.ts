@@ -1,7 +1,17 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult, type BrowserMcpFactory } from './provider'
+import {
+  BUSY,
+  toolName,
+  toolOutput,
+  type AiEvent,
+  type AiProvider,
+  type AskRequest,
+  type AskResult,
+  type BrowserMcpFactory,
+  type ToolReviewer
+} from './provider'
 import type { AiUsageLimit } from '@shared/types'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
@@ -15,6 +25,8 @@ export interface CliAgentOptions {
   workDir: string
   /** The MCP server that lets the agent operate the browser's tabs. */
   browserMcp: BrowserMcpFactory
+  /** Decides each tool call before it runs (PPB's safety rules; may ask the user). */
+  reviewTool: ToolReviewer
 }
 
 interface Pending {
@@ -128,7 +140,9 @@ export class ClaudeCliProvider implements AiProvider {
       '--no-session-persistence',
       '--system-prompt', SYSTEM_PROMPT,
       '--mcp-config', JSON.stringify({ mcpServers: { browser: server } }),
-      '--allowedTools', 'mcp__browser',
+      // Every tool call is approved by PPB over the control protocol (can_use_tool), with the
+      // same rules as Codex's approvals: risky ones wait for the user (src/main/safety).
+      '--permission-prompt-tool', 'stdio',
       // Already hidden by mcp-filter; denied here too as a second layer.
       '--disallowedTools', ...BLOCKED_PLAYWRIGHT_TOOLS.map((t) => `mcp__browser__${t}`)
     ]
@@ -166,6 +180,8 @@ export class ClaudeCliProvider implements AiProvider {
       modelUsage?: Record<string, { contextWindow?: number }>
       total_cost_usd?: number
       rate_limit_info?: any
+      request_id?: string
+      request?: any
     }
     try {
       msg = JSON.parse(line)
@@ -173,6 +189,10 @@ export class ClaudeCliProvider implements AiProvider {
       return
     }
     if (msg.type === 'system' && msg.subtype === 'init' && msg.model) this.model = msg.model
+    if (msg.type === 'control_request' && msg.request_id) {
+      this.answerControl(msg.request_id, msg.request)
+      return
+    }
     const pending = this.pending
     if (!pending) return
     const emit = pending.onEvent
@@ -205,6 +225,29 @@ export class ClaudeCliProvider implements AiProvider {
         pending.reject(new Error(msg.result || msg.errors?.join('\n') || `Claude CLI 오류 (${msg.subtype})`))
       } else pending.resolve({ stopped: false })
     }
+  }
+
+  /** The CLI asks the host: tool approvals go to PPB's rules; nothing else is supported. */
+  private answerControl(requestId: string, request: any): void {
+    const proc = this.proc
+    const reply = (response: object): void => {
+      if (this.proc === proc && proc) proc.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: requestId, ...response } }) + '\n')
+    }
+    if (request?.subtype !== 'can_use_tool') {
+      reply({ subtype: 'error', error: `PPB does not support ${request?.subtype}` })
+      return
+    }
+    const input = request.input ?? {}
+    this.options.reviewTool(String(request.tool_name ?? ''), input).then(
+      (answer) =>
+        reply({
+          subtype: 'success',
+          response: answer.allow
+            ? { behavior: 'allow', updatedInput: input }
+            : { behavior: 'deny', message: answer.reason ?? 'The user declined this action in PPB.' }
+        }),
+      (err: Error) => reply({ subtype: 'success', response: { behavior: 'deny', message: err.message } })
+    )
   }
 
   /** Folds a turn's `result` usage into the conversation totals and reports them. */

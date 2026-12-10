@@ -108,7 +108,8 @@ class AgentHub implements AiProvider {
         model,
         // Per-agent folder outside the project; nothing is written into the repo.
         workDir: join(app.getPath('userData'), 'ai-workspace', id),
-        browserMcp: () => this.browser.mcp(id)
+        browserMcp: () => this.browser.mcp(id),
+        reviewTool: (tool, input, options) => this.browser.reviewTool(id, tool, input, options)
       })
       this.providers.set(id, provider)
     }

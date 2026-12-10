@@ -147,6 +147,18 @@ class PasswordStore {
   }
 }
 
+/** True while saved logins must not reach pages (an AI agent is driving the tabs). */
+let autofillBlocked: () => boolean = () => false
+
+/**
+ * Saved logins are not listed or filled in pages while this returns true. An agent's clicks are
+ * real input events, so the page can't tell them from the user's; the only safe rule is "not while
+ * an agent is at work". The user stops the agent (■ or 멈추기) to fill a password themselves.
+ */
+export function setPasswordAutofillBlocked(blocked: () => boolean): void {
+  autofillBlocked = blocked
+}
+
 /** Wires the password IPC for tabs (tab preload) and for the UI. Call once, after app ready. */
 export function registerPasswordIpc(): void {
   const store = new PasswordStore()
@@ -159,14 +171,14 @@ export function registerPasswordIpc(): void {
 
   /** Saved usernames for the page's site, to list under its login fields. No passwords. */
   handleFromTab(IPC.pwTabQuery, (sender) => {
-    if (!store.available) return []
+    if (!store.available || autofillBlocked()) return []
     return store.forOrigin(sender.origin).map((l) => ({ id: l.id, username: l.username }))
   })
 
   /** The login the user just picked in the page's list. Only for its own site. */
   handleFromTab(IPC.pwTabFill, (sender, id) => {
     const login = typeof id === 'string' ? store.get(id) : undefined
-    if (!login || login.origin !== sender.origin) return null
+    if (!login || login.origin !== sender.origin || autofillBlocked()) return null
     try {
       const password = store.password(login)
       store.touch(login)

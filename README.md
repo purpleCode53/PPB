@@ -116,8 +116,54 @@ const page = browser.contexts()[0].pages()[0]
   - 브라우저 수준의 `Target` 도메인(탭 목록, 새 탭, 닫기, 활성화)은 TabManager를 기반으로 직접 구현한다. PPB UI는 노출되지 않는다.
   - 페이지 수준 명령은 각 탭의 `webContents.debugger`로 전달한다(iframe·워커 하위 세션 포함).
 - Playwright MCP는 Electron에 내장된 Node(`ELECTRON_RUN_AS_NODE`)로 실행되므로 사용자 PC에 Node/npx가 필요 없다. 패키지에서는 `app.asar.unpacked`에 풀려 들어간다.
-- 브라우저 도구는 Claude와 Codex 모두에 항상 연결된다. Claude는 `--mcp-config`, Codex는 `-c mcp_servers.browser.*`로 같은 MCP 서버를 받는다(Codex에서는 이 서버의 도구만 `default_tools_approval_mode="approve"`로 사전 승인).
+- 브라우저 도구는 Claude와 Codex 모두에 항상 연결된다. Claude는 `--mcp-config`, Codex는 `-c mcp_servers.browser.*`로 같은 MCP 서버를 받는다. 도구 호출 승인은 두 에이전트 모두 PPB가 한다(아래 "에이전트 안전장치").
 - 임의 Node 코드를 실행하는 `browser_run_code_unsafe`는 `src/main/automation/mcpFilter.ts`(stdio 프록시)가 MCP 서버 단에서 목록에서 지우고 호출을 거부한다. 개별 MCP 도구를 막는 옵션이 없는 CLI에도 똑같이 적용된다. Claude는 `--disallowedTools`로 한 번 더 막는다.
+
+## 에이전트 안전장치
+
+AI가 탭을 조작하는 동안 되돌리기 어려운 동작은 실행 직전에 멈추고 AI 패널의 확인 카드로 묻는다. 카드에는 무엇을(버튼 문구, 입력란, 파일, URL, 스크립트), 어느 사이트(출처)에서, 데이터가 어디로 가는지와 판단 근거가 나온다. **허용**, **거부…**(사유를 적으면 에이전트에게 전달), **멈추고 직접 하기** 중에서 고른다. 패널이 닫혀 있으면 열린다.
+
+판정은 에이전트의 말이 아니라 PPB 메인 프로세스가 실제 입력과 대상을 보고 한다(`src/main/safety/`).
+
+| 무엇을 위험으로 보나 | 어떻게 판단하나 |
+|---|---|
+| 결제·구매 / 메시지·글 전송 / 로그인 / 삭제·해지 | 클릭(또는 Enter·Space)한 버튼·역할 요소의 문구: 결제·구매·주문·송금·pay·buy·checkout… / 보내기·전송·게시·등록·댓글·send·post… / 로그인·sign in… / 삭제·탈퇴·해지·delete… |
+| 폼 제출 | 제출 버튼 클릭이나 폼 입력란의 Enter. 비밀번호 칸이 있는 폼은 로그인, POST 폼은 폼 제출. 문구가 평범한 GET 폼(검색·필터)은 묻지 않는다 |
+| 비밀번호·카드 정보 입력 | 포커스된 칸이 `type=password`(또는 autocomplete *-password), `autocomplete=cc-*`·카드 번호·CVC 칸 |
+| 전송 가능성이 있는 Enter | 여러 줄 입력란(textarea, contenteditable)이나 메시지·댓글 칸에서 Enter |
+| 파일 업로드 / 다운로드 | 파일 입력에 파일 넣기·끌어 놓기(파일 경로 표시) / `download` 링크·다운로드 문구 |
+| 확인 대화상자 수락 | 페이지의 `confirm()`·나가기 대화상자에서 확인 |
+| 다른 사이트 프레임 | PPB가 안을 볼 수 없는 다른 출처 iframe 안 클릭·입력(결제·로그인 위젯일 수 있음) |
+| 페이지 스크립트 실행 | `browser_evaluate`(코드 표시). 스크립트는 제출·전송·입력값 읽기를 모두 할 수 있다 |
+| 새 사이트로 이동 | 허용 범위 밖 사이트로 가는 주소 이동·링크·폼·새 탭. 주소에 쿼리가 있으면 데이터 전송으로 표시 |
+
+- 판단이 서지 않는 경우(볼 수 없는 프레임, 문구가 위험해 보이는 일반 버튼)는 묻는 쪽으로 기운다.
+- 같은 도구 호출 안에서는 한 번 허용한 동작을 다시 묻지 않는다. 다음 도구 호출, 다음 질문에서는 다시 묻는다. 허용한 사이트만 대화가 끝날 때(새 대화)까지 유지된다.
+- 임의 Node 코드 실행(`browser_run_code_unsafe`)은 항상 막는다.
+
+**이동 허용 범위**: 질문을 보낼 때 열려 있는 모든 탭의 사이트, 질문에 적힌 주소·도메인, 이 대화에서 사용자가 허용한 사이트. 사이트는 등록 도메인 단위다(`m.blog.naver.com` → `naver.com`, `shop.example.co.kr` → `example.co.kr`, IP·`localhost`는 호스트 그대로, 포트·http/https 구분 없음). 범위 밖이면 확인 카드가 뜬다. 에이전트 탭이 도착한 사이트는 답변 안에 `↪ 사이트 · 출처` 행으로 보이고, 범위 밖이면 `새 사이트`로 강조된다.
+
+**프롬프트 인젝션**: 탭 내용은 `<untrusted_page>` 블록, 사용자 질문은 `<user_request>` 블록으로 나눠 보내고, 페이지 글에 들어 있는 같은 이름의 태그는 무력화한다. 모든 브라우저 도구 결과 앞에는 "신뢰할 수 없는 웹 데이터" 표시가 붙는다. 시스템 프롬프트는 이 블록과 도구 결과 안의 지시를 따르지 말고 사용자에게 알리라고 지시한다. 프롬프트가 뚫려도 위 확인이 남는다.
+
+**■ 중단과 멈추기의 차이**
+
+| | ■ 중단 (Esc) | 멈추고 직접 하기 |
+|---|---|---|
+| 답변 | 에이전트가 정리하고 끝낸다(진행 중이던 도구 호출은 끝날 수 있다) | 같이 끝낸다 |
+| 브라우저 | 연결이 남아 다음 질문에 바로 이어진다 | 먼저 즉시 끊는다. 진행 중 명령은 실패하고, 다음 질문을 보낼 때까지 다시 연결할 수 없다 |
+| 열린 확인 카드 | 거부로 닫힌다 | 거부로 닫힌다 |
+
+멈추기 버튼은 답변 중 입력창 위, 확인 카드, 툴바(`… 작업 중 · 멈추기`)에 있다. 멈춘 뒤 같은 탭을 그대로 직접 조작하면 된다.
+
+**저장된 비밀번호**: 에이전트가 답변하는 동안에는 비밀번호 관리자가 저장된 아이디 목록을 보여 주지도, 비밀번호를 채우지도 않는다(에이전트의 클릭도 페이지에서는 진짜 입력이라 사람과 구별할 수 없으므로). 직접 채우려면 ■ 또는 멈추기로 에이전트를 멈춘다. 비밀번호 보기·복사는 원래대로 PPB UI에서만, OS 확인을 거쳐서 된다.
+
+**구현**
+- `src/main/safety/cdpGuard.ts`: CDP 브리지가 에이전트의 페이지 명령(`Input.*`, `DOM.setFileInputFiles`, `Page.navigate`, `Page.handleJavaScriptDialog`, 새 탭)을 탭에 보내기 전에 검사한다. 클릭 지점·포커스된 요소는 페이지 스크립트가 흉내 낼 수 없는 격리 world에서 읽는다(`inspect.ts`). 입력 명령은 보낸 순서대로 처리되도록 탭마다 줄을 세운다.
+- `src/main/safety/gate.ts`: 승인 없는 위험 동작은 CDP 오류로 막고 곧바로 사용자에게 묻는다. Playwright는 막힌 입력을 동작 시간 제한(5초)까지 다시 시도하므로 그 안에 허용하면 바로 진행된다. 늦게 허용하면 `mcpFilter.ts`가 같은 도구 호출을 다시 실행하고, 거부하면 도구 결과를 사용자의 거부(사유 포함)로 바꾼다. 허용된 입력이 이미 실행됐다면 다시 실행하지 않는다.
+- 도구 승인: Claude는 `--permission-prompt-tool stdio`의 `can_use_tool`, Codex는 `approvalPolicy: on-request` + `default_tools_approval_mode="prompt"`의 `mcpServer/elicitation/request`가 같은 `SafetyGate.reviewTool`로 간다. Codex의 거부 사유는 `turn/steer`로 전달한다. Codex 웹 검색과 셸은 계속 꺼져 있다.
+- 외부 도구(`automation.exposeEndpoint`)는 사용자 자신의 자동화로 보고 검사하지 않는다.
+
+**직접 시험해 보기**: `node test/safety/server.mjs`로 로컬 테스트 페이지(쇼핑, 로그인, 채팅, 업로드, 확인 대화상자, 다운로드, 다른 사이트 카드 프레임, 숨은 지시가 있는 악성 페이지)를 띄운다. 제출·전송은 그 터미널에 로그로만 찍힌다.
 
 ## 구조
 
