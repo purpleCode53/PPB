@@ -7,10 +7,12 @@ import { CapturePreview } from './components/CapturePreview'
 import { LoadErrorView } from './components/LoadErrorView'
 import { FindBar } from './components/FindBar'
 import { TabOverview } from './components/TabOverview'
+import { SidebarResizer, useSidebarWidth } from './components/SidebarResizer'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarWidth, setSidebarWidth, resetSidebarWidth] = useSidebarWidth()
   const [preview, setPreview] = useState<Preview | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [findOpen, setFindOpen] = useState(false)
@@ -105,7 +107,7 @@ export function App(): React.JSX.Element {
         onToggleOverview={() => setOverviewOpen((open) => !open)}
       />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
-      <div className="main">
+      <div className="main" style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
         <div className="content" ref={contentRef}>
           {loadError && active && (
             <LoadErrorView
@@ -117,6 +119,7 @@ export function App(): React.JSX.Element {
         </div>
         {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
         <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
+          {sidebarOpen && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onReset={resetSidebarWidth} />}
           <AiSidebar tab={active} />
         </div>
         {overviewOpen && (

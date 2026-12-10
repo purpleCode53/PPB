@@ -273,6 +273,7 @@ button {
  * contents animate, on the compositor.
  */
 .sidebar-slot {
+  position: relative;
   flex: none;
   width: 0;
   overflow: hidden;
@@ -280,7 +281,47 @@ button {
 }
 
 .sidebar-slot.open {
-  width: 380px;
+  width: var(--sidebar-width, 380px);
+}
+
+/* Drag handle on the panel's left edge; wider than it looks so it is easy to grab. */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 120ms;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer.dragging::after,
+.sidebar-resizer:focus-visible::after {
+  background: var(--accent);
+}
+
+.sidebar-resizer:focus-visible {
+  outline: none;
+}
+
+/* While dragging, keep the resize cursor and don't select text anywhere. */
+body.resizing-sidebar,
+body.resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .sidebar-slot.open > .sidebar {
@@ -423,8 +464,8 @@ button {
 .sidebar {
   display: flex;
   flex-direction: column;
-  /* Fixed width (matches .sidebar-slot.open) so the chat doesn't reflow while animating. */
-  width: 380px;
+  /* Same width as .sidebar-slot.open so the chat doesn't reflow while animating. */
+  width: var(--sidebar-width, 380px);
   height: 100%;
   border-left: 1px solid var(--border);
   background: var(--bg-elev);
