@@ -4,6 +4,9 @@ import type { AddressInfo } from 'node:net'
 import { app, type WebContents } from 'electron'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { TabManager } from '../tabs'
+import type { AiAgentId } from '@shared/types'
+import { CdpGuard, GuardRefusal } from '../safety/cdpGuard'
+import type { FilterMessage, SafetyGate } from '../safety/gate'
 
 /**
  * A Chrome DevTools Protocol endpoint that exposes PPB's tabs — and only its tabs — to automation
@@ -15,12 +18,20 @@ import type { TabManager } from '../tabs'
  *  - listens on 127.0.0.1 behind an unguessable URL path, only while automation is in use;
  *  - serves one client at a time (see `accept`), each at its own path so it is known who drives;
  *  - emulates the browser-level `Target` domain on top of the tab list kept by TabManager;
- *  - forwards page-level traffic to each tab through `webContents.debugger`.
+ *  - forwards page-level traffic to each tab through `webContents.debugger`, after the safety
+ *    guard has checked an agent's input (src/main/safety): risky clicks, typing and uploads wait
+ *    for the user.
+ *
+ * Next to each agent's CDP path, `<base>/<client>/gate` is where its MCP filter asks the user
+ * about refused actions (see SafetyGate).
  */
 /** Who drives the bridge: an AI agent by id, or `external` for a tool given the published endpoint. */
 export type BridgeClient = string
 
 export const EXTERNAL_CLIENT: BridgeClient = 'external'
+
+/** Clients that are PPB's own AI agents: their input goes through the safety guard. */
+const AGENT_CLIENTS = new Set<string>(['claude', 'codex'])
 
 const CLIENT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
@@ -31,8 +42,21 @@ export class CdpBridge {
   private client: { name: BridgeClient; conn: BridgeConnection } | null = null
   /** Clients in the middle of a task; their connection is never taken over. */
   private readonly busy = new Set<BridgeClient>()
+  /** Clients the user took the browser back from; refused until they are given a new task. */
+  private readonly revoked = new Set<BridgeClient>()
+  private readonly guard: CdpGuard
 
-  constructor(private readonly tabs: TabManager) {}
+  constructor(
+    private readonly tabs: TabManager,
+    private readonly gate: SafetyGate
+  ) {
+    this.guard = new CdpGuard(gate)
+  }
+
+  /** `<base>/<client>/gate` for the client's MCP filter. */
+  async gateEndpoint(client: BridgeClient): Promise<string> {
+    return `${await this.start(client)}/gate`
+  }
 
   /** Starts listening (once) and returns the ws:// endpoint `client` should hand to its CDP library. */
   async start(client: BridgeClient): Promise<string> {
@@ -50,8 +74,29 @@ export class CdpBridge {
    * on its next command.
    */
   setBusy(client: BridgeClient, busy: boolean): void {
-    if (busy) this.busy.add(client)
-    else this.busy.delete(client)
+    if (busy) {
+      this.busy.add(client)
+      // A new task from the user hands the browser back.
+      this.revoked.delete(client)
+    } else this.busy.delete(client)
+  }
+
+  /** True while an AI agent is answering (it may be driving the tabs). */
+  agentBusy(): boolean {
+    return [...this.busy].some((c) => AGENT_CLIENTS.has(c))
+  }
+
+  /**
+   * Takes the tabs away from every AI agent at once: their connection closes (debuggers detach,
+   * commands in flight fail) and they can't reconnect until their next task.
+   */
+  revokeAgents(): void {
+    for (const c of AGENT_CLIENTS) this.revoked.add(c)
+    if (this.client && AGENT_CLIENTS.has(this.client.name)) {
+      const current = this.client
+      this.client = null
+      current.conn.close()
+    }
   }
 
   private async listen(): Promise<string> {
@@ -61,13 +106,19 @@ export class CdpBridge {
       port: 0,
       maxPayload: 256 * 1024 * 1024,
       // Only `<basePath>/<client>`; anything else is refused before the upgrade.
-      verifyClient: (info: { req: IncomingMessage }) => this.clientOf(info.req.url, basePath) !== null
+      verifyClient: (info: { req: IncomingMessage }) =>
+        this.clientOf(info.req.url, basePath) !== null || this.gateClientOf(info.req.url, basePath) !== null
     })
     await new Promise<void>((resolve, reject) => {
       server.once('listening', resolve)
       server.once('error', reject)
     })
     server.on('connection', (ws, req) => {
+      const gateClient = this.gateClientOf(req.url, basePath)
+      if (gateClient) {
+        this.acceptGate(ws, gateClient)
+        return
+      }
       const name = this.clientOf(req.url, basePath)
       if (name === null) {
         ws.close(1008, 'Unknown endpoint')
@@ -87,12 +138,40 @@ export class CdpBridge {
     return CLIENT_NAME.test(name) ? name : null
   }
 
+  private gateClientOf(url: string | undefined, basePath: string): AiAgentId | null {
+    const path = (url ?? '').split('?')[0]
+    if (!path.startsWith(basePath + '/') || !path.endsWith('/gate')) return null
+    const name = path.slice(basePath.length + 1, -'/gate'.length)
+    return AGENT_CLIENTS.has(name) ? (name as AiAgentId) : null
+  }
+
+  /** An agent's MCP filter: forwards its messages to the gate and answers with the decisions. */
+  private acceptGate(ws: WebSocket, agent: AiAgentId): void {
+    this.gate.filterConnected(agent, true)
+    ws.on('close', () => this.gate.filterConnected(agent, false))
+    ws.on('message', (data) => {
+      let msg: FilterMessage
+      try {
+        msg = JSON.parse(String(data))
+      } catch {
+        return
+      }
+      void this.gate.fromFilter(agent, msg).then((reply) => {
+        if (reply && ws.readyState === ws.OPEN) ws.send(JSON.stringify(reply))
+      })
+    })
+  }
+
   /**
    * One driver at a time: two clients fighting over the same tabs is never useful. A newcomer takes
    * over from an idle client (e.g. Codex after Claude finished its answer), but never from one
    * that is working or from an external tool, whose activity PPB can't see.
    */
   private accept(ws: WebSocket, name: BridgeClient): void {
+    if (this.revoked.has(name)) {
+      ws.close(1013, 'The user took over the browser; PPB tabs are not available until the next request')
+      return
+    }
     const current = this.client
     if (current && current.name !== name && (this.busy.has(current.name) || current.name === EXTERNAL_CLIENT)) {
       // Close reasons are capped at 123 bytes; keep it short (and ASCII).
@@ -103,7 +182,7 @@ export class CdpBridge {
       this.client = null
       current.conn.close()
     }
-    const conn = new BridgeConnection(ws, this.tabs)
+    const conn = new BridgeConnection(ws, this.tabs, AGENT_CLIENTS.has(name) ? { guard: this.guard, agent: name as AiAgentId } : null)
     const entry = { name, conn }
     this.client = entry
     ws.on('close', () => {
@@ -116,6 +195,7 @@ export class CdpBridge {
     this.client?.conn.close()
     this.client = null
     this.busy.clear()
+    this.revoked.clear()
     this.server?.close()
     this.server = null
     this.base = null
@@ -153,6 +233,8 @@ class BridgeConnection {
   private readonly attachments = new Map<number, Attachment>()
   private readonly sessions = new Map<string, Attachment>()
   private readonly targetIds = new Map<number, string>()
+  /** Per tab, the last input command of an agent; the next one waits for it (see pageCommand). */
+  private readonly inputQueue = new Map<number, Promise<unknown>>()
   /** In-flight announcements of new tabs; Target.createTarget must not answer before its tab is attached. */
   private readonly announcing = new Map<number, Promise<void>>()
   private disposed = false
@@ -168,7 +250,9 @@ class BridgeConnection {
 
   constructor(
     private readonly ws: WebSocket,
-    private readonly tabs: TabManager
+    private readonly tabs: TabManager,
+    /** Set for an AI agent: its page commands are checked before they reach a tab. */
+    private readonly safety: { guard: CdpGuard; agent: AiAgentId } | null
   ) {
     tabs.on('added', this.onTabAdded)
     tabs.on('removed', this.onTabRemoved)
@@ -209,6 +293,7 @@ class BridgeConnection {
       this.send({ id, sessionId, result: result ?? {} })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
+      if (err instanceof GuardRefusal) console.log(`[safety] refused ${method}: ${message}`)
       this.send({ id, sessionId, error: { code: -32000, message } })
     }
   }
@@ -258,6 +343,8 @@ class BridgeConnection {
         return this.anyTabCommand('Network.clearBrowserCookies')
       case 'Target.createTarget': {
         const url = typeof params.url === 'string' && params.url ? params.url : 'about:blank'
+        // An agent opening a tab on a new site is a navigation like any other.
+        if (this.safety) this.safety.guard.checkNewTab(this.safety.agent, url)
         const tabId = this.tabs.create(url)
         await this.announcing.get(tabId)
         const targetId = await this.resolveTargetId(tabId)
@@ -301,6 +388,22 @@ class BridgeConnection {
     if (!att) throw new CdpError(`No session with given id: ${sessionId}`)
     const childSession = sessionId === att.sessionId ? undefined : sessionId
     if (!childSession && method === 'Page.bringToFront') this.tabs.activate(att.tabId)
+    if (this.safety) {
+      const { guard, agent } = this.safety
+      const run = async (): Promise<unknown> => {
+        if ((await guard.check({ agent, tabId: att.tabId, wc: att.wc, childSession }, method, params)) === 'skip') return {}
+        if (this.disposed) throw new CdpError('Connection closed')
+        return att.wc.debugger.sendCommand(method, params, childSession)
+      }
+      // Clients send input without waiting (mousePressed, mouseReleased back to back). The check
+      // is async, so input to a tab is queued to reach the page in the order it was sent.
+      if (method.startsWith('Input.')) {
+        const done = (this.inputQueue.get(att.tabId) ?? Promise.resolve()).then(run, run)
+        this.inputQueue.set(att.tabId, done.catch(() => {}))
+        return done
+      }
+      return run()
+    }
     return att.wc.debugger.sendCommand(method, params, childSession)
   }
 
@@ -390,6 +493,8 @@ class BridgeConnection {
         att.childSessions.delete(params.sessionId)
         this.sessions.delete(params.sessionId)
       }
+      // The guard hides its own page reads from the client (and tracks dialogs).
+      if (this.safety && !this.safety.guard.observeEvent(this.safety.agent, wc, method, params)) return
       this.send({ method, params, sessionId: childSession || sessionId })
     }
     const onDetach = (): void => this.forget(tabId)

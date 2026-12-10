@@ -24,16 +24,18 @@ function playwrightMcpCli(): string {
 
 /**
  * Playwright MCP, attached to PPB's own tabs through the CDP bridge and wrapped by mcp-filter so
- * the blocked tools don't exist for any agent. Runs on Electron's embedded Node
+ * the blocked tools don't exist for any agent and risky actions wait for the user. Runs on Electron's embedded Node
  * (ELECTRON_RUN_AS_NODE), so users don't need Node or npx installed.
  */
-export function playwrightMcpServer(cdpEndpoint: string, outputDir: string): McpStdioServer {
+export function playwrightMcpServer(cdpEndpoint: string, gateEndpoint: string, outputDir: string): McpStdioServer {
   return {
     type: 'stdio',
     command: process.execPath,
     args: [
       join(__dirname, 'mcp-filter.js'),
       '--block', BLOCKED_PLAYWRIGHT_TOOLS.join(','),
+      // Where the filter asks the user about actions the safety guard stopped (src/main/safety).
+      '--gate', gateEndpoint,
       '--',
       playwrightMcpCli(), '--cdp-endpoint', cdpEndpoint, '--output-dir', outputDir, '--codegen', 'none'
     ],

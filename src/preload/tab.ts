@@ -78,10 +78,12 @@ function usernameFor(password: HTMLInputElement): HTMLInputElement | null {
 
 // ---- Saved logins: list under the field, fill on pick ----
 
-let saved: Promise<LoginRef[]> | null = null
+/**
+ * Asked on every focus, not cached: the list is empty while an AI agent drives the tabs, and comes
+ * back once it is done.
+ */
 function savedLogins(): Promise<LoginRef[]> {
-  saved ??= ipcRenderer.invoke(IPC.pwTabQuery).catch(() => [])
-  return saved
+  return ipcRenderer.invoke(IPC.pwTabQuery).catch(() => [])
 }
 
 const attached = new WeakSet<HTMLInputElement>()

@@ -1,0 +1,187 @@
+/* Agent safety confirmation in the AI panel (above the input). */
+.confirm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  padding: 8px 10px 0;
+  overflow: auto;
+}
+
+.confirm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #f0c36d;
+  border-radius: 10px;
+  background: #fff8e8;
+  box-shadow: var(--shadow);
+}
+
+.confirm-card.kind-payment,
+.confirm-card.kind-password,
+.confirm-card.kind-login,
+.confirm-card.kind-delete {
+  border-color: #f1a7a1;
+  background: var(--danger-soft);
+}
+
+.confirm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.confirm-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--warn);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.kind-payment .confirm-badge,
+.kind-password .confirm-badge,
+.kind-login .confirm-badge,
+.kind-delete .confirm-badge {
+  background: var(--danger);
+}
+
+.confirm-title {
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.confirm-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.confirm-facts dt {
+  color: var(--text-dim);
+}
+
+.confirm-facts dd {
+  margin: 0;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.confirm-target {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.confirm-tool {
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.confirm-details {
+  max-height: 140px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.confirm-actions,
+.confirm-deny {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.confirm-actions button,
+.confirm-deny button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.confirm-actions .confirm-yes {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.confirm-actions .confirm-takeover {
+  margin-left: auto;
+}
+
+.confirm-deny input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* While the agent answers: who has the browser, and the way to take it back. */
+.agent-driving {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+
+.agent-driving span {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-driving button {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.toolbar .ai-driving-pill {
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Where the agent's tab went, in the transcript. */
+.site-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.site-row.new {
+  color: var(--warn);
+  font-weight: 600;
+}

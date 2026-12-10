@@ -61,10 +61,11 @@ function mcpConfig(server: McpStdioServer): string[] {
     `${prefix}.args=${toml(server.args)}`,
     `${prefix}.env=${toml(server.env)}`,
     `${prefix}.startup_timeout_sec=${toml(60)}`,
-    `${prefix}.tool_timeout_sec=${toml(120)}`,
-    // With approvalPolicy "never", tools that would need approval are rejected outright;
-    // pre-approve PPB's own browser server (only).
-    `${prefix}.default_tools_approval_mode=${toml('approve')}`
+    // A tool call can wait for the user's confirmation (src/main/safety), so allow it time.
+    `${prefix}.tool_timeout_sec=${toml(1800)}`,
+    // Every browser tool call comes to PPB as an approval request (mcpServer/elicitation/request)
+    // and is decided by the same rules as Claude's (risky ones ask the user).
+    `${prefix}.default_tools_approval_mode=${toml('prompt')}`
   ]
 }
 
@@ -118,6 +119,15 @@ export class CodexCliProvider implements AiProvider {
     pending.stopped = true
     // Without a turn id yet, turn/start's answer sends the interrupt.
     if (pending.turnId) this.interrupt(pending)
+  }
+
+  /** Adds a note to the running turn (turn/steer), e.g. why a tool call was declined. */
+  private steer(threadId: unknown, turnId: unknown, text: string): void {
+    if (typeof threadId !== 'string' || typeof turnId !== 'string') return
+    this.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text }] }).catch((err) => {
+      // The turn may be over; nothing to tell.
+      console.warn('[codex] turn/steer failed:', err instanceof Error ? err.message : err)
+    })
   }
 
   private interrupt(pending: Pending): void {
@@ -182,8 +192,9 @@ export class CodexCliProvider implements AiProvider {
     this.notify('initialized')
     const result = await this.request('thread/start', {
       cwd: this.options.workDir,
-      // No approval UI in PPB: never ask; the read-only sandbox (and disabled shell) bounds the rest.
-      approvalPolicy: 'never',
+      // Approvals come to PPB (answerServerRequest): browser tools by PPB's safety rules, anything
+      // else declined. The read-only sandbox (and disabled shell) bounds the rest.
+      approvalPolicy: 'on-request',
       sandbox: 'read-only',
       // Like Claude's --no-session-persistence: browsing chats stay out of ~/.codex history.
       ephemeral: true,
@@ -273,15 +284,32 @@ export class CodexCliProvider implements AiProvider {
     }
   }
 
-  /** The server asks the client to approve something. PPB has no approval UI, so decide here. */
+  /** The server asks the client to approve something: browser tool calls go to PPB's rules. */
   private answerServerRequest({ id, method, params }: RpcMessage): void {
-    const respond = (result: unknown): void => this.send({ id, result })
+    const proc = this.proc
+    const respond = (result: unknown): void => {
+      if (this.proc === proc) this.send({ id, result })
+    }
     switch (method) {
       case 'mcpServer/elicitation/request': {
-        // Tool-call confirmations: allow PPB's own browser server, nothing else.
-        const server = params?.serverName ?? params?.server_name ?? params?.server
-        const ok = server === undefined || server === 'browser'
-        respond(ok ? { action: 'accept', content: null, _meta: null } : { action: 'decline', content: null, _meta: null })
+        const meta = params?._meta ?? {}
+        const decline = { action: 'decline', content: null, _meta: null }
+        // Only tool-call approvals of PPB's own browser server; other elicitations are declined.
+        if (params?.serverName !== 'browser' || meta.codex_approval_kind !== 'mcp_tool_call') {
+          respond(decline)
+          return
+        }
+        const tool = String(meta.tool_name ?? '')
+        this.options.reviewTool(tool, meta.tool_params ?? {}, { refuseInTool: true }).then(
+          (answer) => {
+            // refusedInTool: PPB's MCP filter answers the call with the refusal and the reason.
+            if (answer.allow || answer.refusedInTool) return respond({ action: 'accept', content: null, _meta: null })
+            respond(decline)
+            // A decline reaches the model only as "user rejected"; pass on why.
+            this.steer(params.threadId, params.turnId, `[PPB] ${tool} was not run. ${answer.reason ?? 'The user declined it.'}`)
+          },
+          () => respond(decline)
+        )
         return
       }
       case 'item/commandExecution/requestApproval':

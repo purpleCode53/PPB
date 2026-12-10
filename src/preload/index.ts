@@ -4,6 +4,7 @@ import {
   type AiEvent,
   type Bookmark,
   type BrowserApi,
+  type ConfirmRequest,
   type FindResult,
   type PasswordOffer,
   type TabsState,
@@ -56,7 +57,11 @@ const api: BrowserApi = {
       return () => ipcRenderer.removeListener(IPC.aiEvent, handler)
     },
     stop: () => ipcRenderer.invoke(IPC.aiStop),
-    reset: () => ipcRenderer.invoke(IPC.aiReset)
+    reset: () => ipcRenderer.invoke(IPC.aiReset),
+    takeOver: () => ipcRenderer.invoke(IPC.aiTakeOver),
+    onConfirm: (listener) => listen<ConfirmRequest>(IPC.aiConfirm, listener),
+    onConfirmDone: (listener) => listen<string>(IPC.aiConfirmDone, listener),
+    answerConfirm: (id, answer) => ipcRenderer.invoke(IPC.aiConfirmAnswer, id, answer)
   },
   find: {
     start: (text, forward, newSearch) => ipcRenderer.send(IPC.findStart, text, forward, newSearch),
