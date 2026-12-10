@@ -5,6 +5,7 @@ import { BrowserWindow, WebContentsView, type WebContents } from 'electron'
 import type { Bounds, LoadError, PageContext, TabInfo, TabThumbnail, TabsState } from '@shared/types'
 import { resolveInput } from './url'
 import { openExternalSafely } from './security'
+import { exitPageFullscreen, WindowFullscreen } from './fullscreen'
 
 /** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
 const NEW_TAB_URL = process.env.ELECTRON_RENDERER_URL
@@ -27,10 +28,20 @@ const MAX_SELECTION = 10_000
 export const MAX_TABS_TEXT = 120_000
 /** How long reading one tab's text may take before it is sent as "still loading". */
 const PAGE_READ_TIMEOUT_MS = 2500
-/** Every tab's page runs with these; popups created by Electron get them too. */
-const TAB_WEB_PREFERENCES = { sandbox: true, contextIsolation: true, nodeIntegration: false } as const
+/**
+ * Every tab's page runs with these; popups created by Electron get them too.
+ * HTML fullscreen doesn't resize the window by itself: TabManager does it (see WindowFullscreen).
+ */
+const TAB_WEB_PREFERENCES = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  disableHtmlFullscreenWindowResize: true
+} as const
 /** URLs a page-created popup may start at (`window.open('', name)` opens about:blank first). */
 const POPUP_URL = /^(https?:|about:blank$)/i
+/** Gap between the two resizes that make Chromium resend a page's view state. */
+const RESYNC_DELAY_MS = 50
 /** net::ERR_ABORTED: the load was stopped or replaced (user stop, new navigation); not a failure. */
 const ERR_ABORTED = -3
 
@@ -61,12 +72,25 @@ export class TabManager extends EventEmitter<TabEvents> {
   private bounds: Bounds = { x: 0, y: 0, width: 0, height: 0 }
   /** Recently closed tabs, newest last, for Cmd+Shift+T. */
   private closed: { url: string; index: number }[] = []
+  /** The tab whose page is in HTML fullscreen (a video, a game): it covers the whole window. */
+  private fullscreenId: number | null = null
+  /** Tabs whose page entered or left fullscreen since the window last finished a fullscreen transition. */
+  private fullscreenChanged = new Set<number>()
+  private readonly windowFullscreen: WindowFullscreen
 
   constructor(
     private readonly window: BrowserWindow,
     private readonly onState: (state: TabsState) => void
   ) {
     super()
+    // Leaving the window's fullscreen (green button, menu) ends the page's fullscreen too.
+    this.windowFullscreen = new WindowFullscreen(window, () => this.exitFullscreenTab())
+    window.on('enter-full-screen', () => this.resyncFullscreenPages())
+    window.on('leave-full-screen', () => this.resyncFullscreenPages())
+    // A fullscreen page follows the window's size, including through fullscreen transitions.
+    window.on('resize', () => {
+      if (this.fullscreenId !== null) this.layout()
+    })
   }
 
   /** Opens a tab and activates it. `index` places it in the tab strip (default: at the end). */
@@ -119,6 +143,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       emit()
     })
     wc.on('found-in-page', (_e, result) => this.emit('found', id, result))
+    wc.on('enter-html-full-screen', () => this.onPageFullscreen(id, true))
+    wc.on('leave-html-full-screen', () => this.onPageFullscreen(id, false))
     // The page closed itself (`window.close()` in a popup): drop its tab.
     wc.once('destroyed', () => {
       if (this.tabs.get(id) === tab) this.close(id)
@@ -165,6 +191,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       this.closed.push({ url, index })
       if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
     }
+    // A closing page may never report leaving fullscreen.
+    if (this.fullscreenId === id) this.onPageFullscreen(id, false)
     this.tabs.delete(id)
     this.window.contentView.removeChildView(tab.view)
     if (!tab.wc.isDestroyed()) tab.wc.close()
@@ -183,6 +211,8 @@ export class TabManager extends EventEmitter<TabEvents> {
   activate(id: number): void {
     const tab = this.tabs.get(id)
     if (!tab) return
+    // Switching tabs ends another page's fullscreen, as in Chrome.
+    if (this.fullscreenId !== null && this.fullscreenId !== id) this.exitFullscreenTab()
     if (this.activeId !== null && this.activeId !== id) {
       const prev = this.tabs.get(this.activeId)
       if (prev) {
@@ -193,8 +223,70 @@ export class TabManager extends EventEmitter<TabEvents> {
     }
     this.activeId = id
     this.window.contentView.addChildView(tab.view)
-    tab.view.setBounds(this.bounds)
+    this.layout()
     this.emitState()
+  }
+
+  /**
+   * A page entered or left HTML fullscreen. The page's own state flips at once; the window
+   * follows through WindowFullscreen, which never starts a transition while one is running.
+   */
+  private onPageFullscreen(id: number, fullscreen: boolean): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    this.fullscreenChanged.add(id)
+    if (fullscreen) {
+      // Only the visible tab may cover the window.
+      if (id !== this.activeId) return exitPageFullscreen(tab.wc)
+      this.fullscreenId = id
+      // Leave a fullscreen window the user chose alone; otherwise the page gets the screen.
+      if (this.windowFullscreen.managed || !this.window.isFullScreen()) this.windowFullscreen.set(true)
+    } else {
+      if (this.fullscreenId !== id) return
+      this.fullscreenId = null
+      if (this.windowFullscreen.managed) this.windowFullscreen.set(false)
+    }
+    this.layout()
+  }
+
+  /** Takes the fullscreen page (if any) back into its tab. */
+  private exitFullscreenTab(): void {
+    const id = this.fullscreenId
+    if (id === null) return
+    const tab = this.tabs.get(id)
+    // Don't wait for the page: a page that ignores the request must not keep covering the window.
+    this.onPageFullscreen(id, false)
+    if (tab) exitPageFullscreen(tab.wc)
+  }
+
+  /**
+   * Electron reports a page as "fullscreen pending" while the window is mid-transition, so a page
+   * that left fullscreen during one is still told it is fullscreen (its `exitFullscreen()` never
+   * settles) until something makes Chromium resend the page's view state. A 1px resize does.
+   */
+  private resyncFullscreenPages(): void {
+    const changed = this.fullscreenChanged
+    this.fullscreenChanged = new Set()
+    const tab = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
+    if (!tab || !changed.has(tab.id)) return
+    const b = tab.view.getBounds()
+    if (b.width < 2) return
+    tab.view.setBounds({ ...b, width: b.width - 1 })
+    setTimeout(() => {
+      if (this.activeId === tab.id) this.layout()
+    }, RESYNC_DELAY_MS)
+  }
+
+  /** Places the active tab: the page area, or the whole window while its page is fullscreen. */
+  private layout(): void {
+    const tab = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
+    if (!tab || this.window.isDestroyed()) return
+    if (this.fullscreenId === tab.id) {
+      const [width, height] = this.window.getContentSize()
+      tab.view.setBounds({ x: 0, y: 0, width, height })
+    } else {
+      tab.view.setBounds(this.bounds)
+    }
   }
 
   /** Reopens the most recently closed tab where it was (Cmd+Shift+T). */
@@ -272,8 +364,7 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   setBounds(bounds: Bounds): void {
     this.bounds = bounds
-    const active = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
-    active?.view.setBounds(bounds)
+    this.layout()
   }
 
   /** Text snapshot of the active page, used as context for AI features. */

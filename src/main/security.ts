@@ -31,9 +31,19 @@ export function installSecurityGuards(): void {
   // Every renderer, including any created later, runs in the Chromium sandbox.
   app.enableSandbox()
 
+  // No Web Bluetooth (like USB/HID/serial below): `navigator.bluetooth` doesn't exist. Merely
+  // starting a device scan makes macOS ask for Bluetooth access, and until that is answered the
+  // scan blocks the main process, freezing the whole app. Pages feature-detect it, as in Safari.
+  app.commandLine.appendSwitch('disable-blink-features', 'WebBluetooth')
+
   app.on('web-contents-created', (_e, contents) => {
     // PPB never uses <webview>; refuse it so no page can embed one with its own preferences.
     contents.on('will-attach-webview', (event) => event.preventDefault())
+    // Backstop if a device chooser ever opens anyway: there's no picker UI, so cancel the request.
+    contents.on('select-bluetooth-device', (event, _devices, callback) => {
+      event.preventDefault()
+      callback('')
+    })
   })
 
   void app.whenReady().then(() => installPermissionHandlers())
