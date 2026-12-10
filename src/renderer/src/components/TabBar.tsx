@@ -8,23 +8,30 @@ export function TabBar({ state }: { state: TabsState }): React.JSX.Element {
       {state.tabs.map((tab) => (
         <div
           key={tab.id}
-          className={`tab ${tab.id === state.activeId ? 'active' : ''}`}
+          className={['tab', tab.id === state.activeId ? 'active' : '', tab.pinned ? 'pinned' : ''].join(' ')}
           onClick={() => void api.activate(tab.id)}
-          onAuxClick={(e) => e.button === 1 && void api.close(tab.id)}
+          // Pinned tabs don't close by middle-click (or ×); unpin them from the menu first.
+          onAuxClick={(e) => e.button === 1 && !tab.pinned && void api.close(tab.id)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            void api.showMenu(tab.id, e.clientX, e.clientY)
+          }}
           title={tab.title}
         >
           <TabIcon favicon={tab.favicon} loading={tab.isLoading} />
-          <span className="tab-title">{tab.title}</span>
-          <button
-            className="tab-close"
-            onClick={(e) => {
-              e.stopPropagation()
-              void api.close(tab.id)
-            }}
-            aria-label="탭 닫기"
-          >
-            ×
-          </button>
+          {!tab.pinned && <span className="tab-title">{tab.title}</span>}
+          {!tab.pinned && (
+            <button
+              className="tab-close"
+              onClick={(e) => {
+                e.stopPropagation()
+                void api.close(tab.id)
+              }}
+              aria-label="탭 닫기"
+            >
+              ×
+            </button>
+          )}
         </div>
       ))}
       <button className="tab-new" onClick={() => void api.create()} aria-label="새 탭">

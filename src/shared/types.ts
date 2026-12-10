@@ -10,6 +10,16 @@ export interface TabInfo {
   isLoading: boolean
   canGoBack: boolean
   canGoForward: boolean
+  /** Pinned tabs sit at the left as small icon-only tabs, can't be closed by Cmd+W and come back on restart. */
+  pinned: boolean
+}
+
+/** A saved page, shown in the bookmarks bar under the toolbar. */
+export interface Bookmark {
+  id: string
+  url: string
+  title: string
+  favicon?: string
 }
 
 export interface LoadError {
@@ -161,6 +171,18 @@ export interface BrowserApi {
     /** Snapshots of every tab, in tab-strip order, for the all-tabs overview. */
     thumbnails(): Promise<TabThumbnail[]>
     onState(listener: (state: TabsState) => void): () => void
+    /** Pops up the native tab menu (pin/unpin, close) at (x, y). */
+    showMenu(id: number, x: number, y: number): Promise<void>
+  }
+  bookmarks: {
+    list(): Promise<Bookmark[]>
+    /** Adds the tab's page, or removes it if already saved (the star button, Cmd+D). */
+    toggle(tabId: number): Promise<void>
+    rename(id: string, title: string): Promise<void>
+    remove(id: string): Promise<void>
+    /** Pops up the native bookmark menu (open in new tab, rename, delete) at (x, y); resolves with `rename` when chosen. */
+    showMenu(id: string, x: number, y: number): Promise<'rename' | null>
+    onChange(listener: (bookmarks: Bookmark[]) => void): () => void
   }
   layout: {
     setContentBounds(bounds: Bounds): void
@@ -212,6 +234,13 @@ export const IPC = {
   tabsGetState: 'tabs:get-state',
   tabsThumbnails: 'tabs:thumbnails',
   tabsState: 'tabs:state',
+  tabsMenu: 'tabs:menu',
+  bookmarksList: 'bookmarks:list',
+  bookmarksToggle: 'bookmarks:toggle',
+  bookmarksRename: 'bookmarks:rename',
+  bookmarksRemove: 'bookmarks:remove',
+  bookmarksMenu: 'bookmarks:menu',
+  bookmarksChanged: 'bookmarks:changed',
   layoutSetBounds: 'layout:set-bounds',
   aiPageContext: 'ai:page-context',
   aiAgents: 'ai:agents',

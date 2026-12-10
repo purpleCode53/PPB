@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type AiEvent, type BrowserApi, type FindResult, type TabsState, type UiCommand } from '@shared/types'
+import { IPC, type AiEvent, type Bookmark, type BrowserApi, type FindResult, type TabsState, type UiCommand } from '@shared/types'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -23,7 +23,16 @@ const api: BrowserApi = {
       const handler = (_e: Electron.IpcRendererEvent, state: TabsState): void => listener(state)
       ipcRenderer.on(IPC.tabsState, handler)
       return () => ipcRenderer.removeListener(IPC.tabsState, handler)
-    }
+    },
+    showMenu: (id, x, y) => ipcRenderer.invoke(IPC.tabsMenu, id, x, y)
+  },
+  bookmarks: {
+    list: () => ipcRenderer.invoke(IPC.bookmarksList),
+    toggle: (tabId) => ipcRenderer.invoke(IPC.bookmarksToggle, tabId),
+    rename: (id, title) => ipcRenderer.invoke(IPC.bookmarksRename, id, title),
+    remove: (id) => ipcRenderer.invoke(IPC.bookmarksRemove, id),
+    showMenu: (id, x, y) => ipcRenderer.invoke(IPC.bookmarksMenu, id, x, y),
+    onChange: (listener) => listen<Bookmark[]>(IPC.bookmarksChanged, listener)
   },
   layout: {
     setContentBounds: (bounds) => ipcRenderer.send(IPC.layoutSetBounds, bounds)

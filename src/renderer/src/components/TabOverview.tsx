@@ -94,7 +94,10 @@ export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Elem
     else if (e.key === 'ArrowLeft') move(-1)
     else if (e.key === 'ArrowDown') move(columns())
     else if (e.key === 'ArrowUp') move(-columns())
-    else if ((e.key === 'Backspace' || e.key === 'Delete') && current !== null) close(current)
+    else if ((e.key === 'Backspace' || e.key === 'Delete') && current !== null) {
+      // Pinned tabs stay, as with Cmd+W.
+      if (!state.tabs.find((t) => t.id === current)?.pinned) close(current)
+    }
   }
 
   // On the window rather than the overview element, so the keys keep working wherever focus
@@ -142,16 +145,22 @@ export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Elem
               <div className="overview-label">
                 <TabIcon favicon={tab.favicon} loading={tab.isLoading} />
                 <span className="overview-title">{tab.title}</span>
-                <button
-                  className="overview-close"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    close(tab.id)
-                  }}
-                  aria-label={`${tab.title} 탭 닫기`}
-                >
-                  ×
-                </button>
+                {tab.pinned ? (
+                  <svg className="overview-pin" viewBox="0 0 16 16" role="img" aria-label="고정된 탭">
+                    <path d="M6 2h4l-.6 4.2L12 8.5V10H8.6L8 14.5 7.4 10H4V8.5l2.6-2.3z" fill="currentColor" />
+                  </svg>
+                ) : (
+                  <button
+                    className="overview-close"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      close(tab.id)
+                    }}
+                    aria-label={`${tab.title} 탭 닫기`}
+                  >
+                    ×
+                  </button>
+                )}
               </div>
             </div>
           )

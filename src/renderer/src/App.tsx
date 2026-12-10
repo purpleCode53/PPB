@@ -7,6 +7,7 @@ import { CapturePreview } from './components/CapturePreview'
 import { LoadErrorView } from './components/LoadErrorView'
 import { FindBar } from './components/FindBar'
 import { TabOverview } from './components/TabOverview'
+import { BookmarksBar } from './components/Bookmarks'
 import { SidebarResizer, useSidebarWidth } from './components/SidebarResizer'
 
 export function App(): React.JSX.Element {
@@ -106,6 +107,7 @@ export function App(): React.JSX.Element {
         overviewOpen={overviewOpen}
         onToggleOverview={() => setOverviewOpen((open) => !open)}
       />
+      <BookmarksBar activeTabId={state.activeId} />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       <div className="main" style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
         <div className="content" ref={contentRef}>
