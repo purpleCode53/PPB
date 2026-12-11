@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { MODEL_ENV, MODEL_TEXT, isValidModel, modelLabel, type AiAgentModel, type AiModelsState } from '@shared/aiModels'
+import { MODEL_ENV, MODEL_TEXT, modelLabel, type AiAgentModel, type AiModelsState } from '@shared/aiModels'
 import type { AiAgentId } from '@shared/types'
 import './AiModelPicker.css'
 
 const DEFAULT = ''
-const CUSTOM = '\u0000custom'
 
 /** Each agent's model, kept in step across the panel, the AI 모델 dialog and other windows. */
 export function useAiModels(): AiModelsState | null {
@@ -38,13 +37,10 @@ interface ModelSelectProps {
 }
 
 /**
- * A native select (its popup draws above the page view, which HTML can't cover) with 기본값,
- * the agent's models and 직접 입력; 직접 입력 turns into a text field until applied or cancelled.
+ * A native select whose popup can draw above the page view, with 기본값 and the agent's models.
  */
 export function ModelSelect({ agent, agentLabel, state, busy = false, compact = false }: ModelSelectProps): React.JSX.Element {
-  const [custom, setCustom] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
   const model = state?.model ?? null
   const presets = state?.presets ?? []
   const locked = !!state?.lockedByEnv
@@ -60,78 +56,9 @@ export function ModelSelect({ agent, agentLabel, state, busy = false, compact = 
         : MODEL_TEXT.appliesNext
   const label = modelLabel(state)
 
-  useEffect(() => {
-    if (custom !== null) inputRef.current?.focus()
-  }, [custom !== null])
-
-  // An answer started: leave the text field (nothing was applied).
-  useEffect(() => {
-    if (answering) setCustom(null)
-  }, [answering])
-
   function save(next: string | null): void {
     setError(null)
-    window.browser.aiModels.set(agent, next).then(
-      () => setCustom(null),
-      () => setError(MODEL_TEXT.saveFailed)
-    )
-  }
-
-  function applyCustom(): void {
-    const value = (custom ?? '').trim()
-    if (!value) return setCustom(null)
-    if (!isValidModel(value)) return setError(MODEL_TEXT.invalid)
-    save(value)
-  }
-
-  if (custom !== null) {
-    return (
-      // Not a <form>: in the panel this sits inside the composer's form, and forms can't nest.
-      <div className={`model-select custom${compact ? ' compact' : ''}`} role="group">
-        <input
-          ref={inputRef}
-          value={custom}
-          onChange={(e) => {
-            setCustom(e.target.value)
-            setError(null)
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              e.stopPropagation()
-              applyCustom()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              e.stopPropagation()
-              setCustom(null)
-              setError(null)
-            }
-          }}
-          placeholder={MODEL_TEXT.customPlaceholder}
-          aria-label={MODEL_TEXT.pickerLabel(agentLabel)}
-          aria-invalid={!!error}
-          spellCheck={false}
-          // No maxLength: a cut-off paste would save a different model; isValidModel refuses > 100.
-        />
-        <button type="button" onClick={applyCustom}>
-          {MODEL_TEXT.apply}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCustom(null)
-            setError(null)
-          }}
-        >
-          {MODEL_TEXT.cancel}
-        </button>
-        {error && (
-          <span className="model-error" role="alert">
-            {error}
-          </span>
-        )}
-      </div>
-    )
+    void window.browser.aiModels.set(agent, next).catch(() => setError(MODEL_TEXT.saveFailed))
   }
 
   return (
@@ -143,7 +70,6 @@ export function ModelSelect({ agent, agentLabel, state, busy = false, compact = 
         aria-description={reason}
         onChange={(e) => {
           const value = e.currentTarget.value
-          if (value === CUSTOM) return setCustom(model && !presets.some((p) => p.id === model) ? model : '')
           save(value === DEFAULT ? null : value)
         }}
       >
@@ -155,8 +81,7 @@ export function ModelSelect({ agent, agentLabel, state, busy = false, compact = 
             {p.label}
           </option>
         ))}
-        {model && !presets.some((p) => p.id === model) && <option value={model}>{model}</option>}
-        <option value={CUSTOM}>{MODEL_TEXT.custom}</option>
+        {model && !presets.some((p) => p.id === model) && <option value={model} disabled>{model}</option>}
       </select>
       {compact && (
         <span className="model-select-face" aria-hidden="true">

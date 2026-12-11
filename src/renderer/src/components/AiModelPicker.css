@@ -7,31 +7,17 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
-.model-select select,
-.model-select input,
-.model-select button {
+.model-select select {
+  max-width: 100%;
   padding: 3px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-subtle);
   color: var(--text);
   font: inherit;
-}
-
-.model-select button:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-
-.model-select input {
-  min-width: 0;
-  flex: 1 1 140px;
-  background: var(--bg);
-}
-
-.model-select input[aria-invalid='true'] {
-  border-color: var(--danger-border);
 }
 
 .model-select select:disabled {
@@ -79,7 +65,7 @@
   white-space: nowrap;
 }
 
-/* A long custom name ends in … and the ▾ stays; the full name is in the title. */
+/* A long model name ends in … and the ▾ stays; the full name is in the title. */
 .model-select-name {
   min-width: 0;
   overflow: hidden;
@@ -103,16 +89,6 @@
 .model-select-caret {
   flex: none;
   font-size: 9px;
-}
-
-.model-select.custom.compact {
-  flex: 1 1 100%;
-  order: 10;
-}
-
-.model-select.custom.compact input,
-.model-select.custom.compact button {
-  padding: 2px 6px;
 }
 
 /* A model change in the transcript, and the error's way back to the default. */
@@ -201,10 +177,6 @@
   font-weight: 600;
 }
 
-.model-dialog-row .model-select:not(.custom) select {
+.model-dialog-row .model-select select {
   min-width: 200px;
-}
-
-.model-dialog-row .model-select.custom {
-  flex: 1 1 100%;
 }

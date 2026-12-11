@@ -40,12 +40,16 @@ export function modelsState(): AiModelsState {
   const { ai } = loadSettings()
   const entry = (id: AiAgentId): AiModelsState[AiAgentId] => ({
     model: ai[id].model ?? null,
-    presets: (id === 'codex' && codexModels) || AI_MODEL_PRESETS[id],
+    presets: selectableModels(id),
     lockedByEnv: !!envModel(id),
     envIgnored: envModelIgnored(id),
     answering: answering.has(id)
   })
   return { claude: entry('claude'), codex: entry('codex') }
+}
+
+function selectableModels(agent: AiAgentId): AiModelPreset[] {
+  return (agent === 'codex' && codexModels) || AI_MODEL_PRESETS[agent]
 }
 
 function broadcast(): void {
@@ -96,9 +100,13 @@ export function registerModelIpc(): void {
   })
   handle(AI_MODEL_IPC.set, (_event, agent: unknown, model: unknown) => {
     if (!AGENT_IDS.includes(agent as AiAgentId)) throw new Error('알 수 없는 AI 에이전트입니다.')
+    const id = agent as AiAgentId
     if (model !== null && !isValidModel(model)) throw new Error(MODEL_TEXT.invalid)
-    if (answering.has(agent as AiAgentId)) throw new Error(MODEL_TEXT.busy)
-    saveAgentModel(agent as AiAgentId, model ?? undefined)
+    if (answering.has(id)) throw new Error(MODEL_TEXT.busy)
+    if (model !== null && !selectableModels(id).some((preset) => preset.id === model)) {
+      throw new Error(MODEL_TEXT.notSelectable)
+    }
+    saveAgentModel(id, model ?? undefined)
     broadcast()
     return modelsState()
   })

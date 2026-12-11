@@ -39,7 +39,7 @@ if (args[args.indexOf('--output-format') + 1] === 'json') {
   log({ pid, translate: true, model })
   process.stdin.resume()
   process.stdin.on('end', () => {
-    if (model.startsWith('denied')) {
+    if (model === 'fable') {
       process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: "There's an issue with the selected model (" + model + '). It may not exist or you may not have access to it.' }) + '\\n')
       process.exit(1)
     }
@@ -54,9 +54,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const msg = JSON.parse(line)
   if (msg.type === 'control_request' && msg.request.subtype === 'set_model') {
     log({ pid, setModel: msg.request.model ?? null })
-    if (msg.request.model && msg.request.model.startsWith('bogus')) {
-      return out({ type: 'control_response', response: { subtype: 'error', request_id: msg.request_id, error: "Model '" + msg.request.model + "' not found", error_code: 'not_found' } })
-    }
     model = msg.request.model ?? 'claude-default'
     return out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { model } } })
   }
@@ -65,7 +62,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const text = typeof msg.message.content === 'string' ? msg.message.content : ''
   log({ pid, ask: true, model, turns })
   const reply = () => {
-    if (model.startsWith('denied')) {
+    if (model === 'fable') {
       out({ type: 'assistant', error: 'model_not_found', message: { content: [{ type: 'text', text: 'There is an issue with the selected model.' }] } })
       return out({ type: 'result', subtype: 'success', is_error: true, result: 'There is an issue with the selected model (' + model + ').' })
     }
@@ -90,6 +87,7 @@ if (args[0] === 'debug' && args[1] === 'models') {
     { slug: 'fake-sol', display_name: 'Fake Sol', visibility: 'list' },
     { slug: 'fake-hidden', display_name: 'Hidden', visibility: 'hide' },
     { slug: 'fake-luna', display_name: 'Fake Luna', visibility: 'list' },
+    { slug: 'bogus-codex', display_name: 'Unavailable Codex', visibility: 'list' },
     { slug: 'bad model', display_name: 'Bad', visibility: 'list' }
   ] }))
   process.exit(0)
@@ -237,66 +235,43 @@ try {
   assert.equal(settings().ai.claude.model, 'sonnet')
   pass('picker and dialog locked during an answer')
 
-  // 5) 직접 입력: invalid characters are refused before saving.
-  await picker().selectOption({ label: '직접 입력…' })
-  const custom = ui.locator('.sidebar .model-select.custom input')
-  await custom.fill('bad model; rm -rf')
-  await custom.press('Enter')
-  await ui.locator('.sidebar .model-select.custom [role="alert"]').waitFor()
-  assert.equal(settings().ai.claude.model, 'sonnet', 'invalid custom model not saved')
-  // 101 characters: refused as a whole, not cut to 100 and saved.
-  await custom.fill('')
-  const tooLongModel = 'x'.repeat(101)
-  await ui.keyboard.insertText(tooLongModel)
-  assert.equal((await custom.inputValue()).length, 101, 'the field keeps all 101 characters')
-  await custom.press('Enter')
-  await ui.locator('.sidebar .model-select.custom [role="alert"]', { hasText: '100자 이하' }).waitFor()
-  assert.equal(settings().ai.claude.model, 'sonnet', '101-character model not saved')
-  await custom.press('Escape')
-  await ask('question after rejecting the long model')
-  await answered('claude[sonnet] turn 3')
-  assert.ok(!lines(claudeLog).some((entry) => entry.setModel === tooLongModel.slice(0, 100) || entry.setModel === tooLongModel),
-    'neither the truncated nor the full model is sent to the CLI')
-  await picker().selectOption({ label: '직접 입력…' })
-  // A model the CLI doesn't know: readable error, then back to the default.
-  await custom.fill('bogus-model')
-  await custom.press('Enter')
-  await until(async () => (await face().textContent()).includes('bogus-model'), 'face shows custom model')
-  await ask('fourth question')
-  await ui.locator('.msg.error', { hasText: "모델 'bogus-model'을(를) 사용할 수 없습니다" }).waitFor()
-  await ui.locator('.msg.error', { hasText: 'not found' }).waitFor()
+  // 5) The picker is list-only, even when the renderer invokes the settings IPC directly.
+  const claudeOptions = ['', 'opus', 'sonnet', 'haiku', 'fable']
+  const optionValues = (select) => select.locator('option').evaluateAll((options) => options.map((option) => option.value))
+  assert.deepEqual(await optionValues(picker()), claudeOptions)
+  await assert.rejects(ui.evaluate(() => window.browser.aiModels.set('claude', 'unlisted-model')), /목록에 있는 모델/)
+  await assert.rejects(ui.evaluate(() => window.browser.aiModels.set('claude', 'bad model')), /올바르지 않습니다/)
+  assert.equal(settings().ai.claude.model, 'sonnet')
+  pass('main process rejects malformed and unlisted model choices')
+
+  // 6) A listed model may still be refused by the account.
+  await picker().selectOption('fable')
+  await until(() => settings().ai.claude.model === 'fable', 'Fable saved')
+  await ask('sixth question')
+  await ui.locator('.msg.error', { hasText: "모델 'fable'을(를) 사용할 수 없습니다" }).waitFor()
   await ui.locator('.composer-send:not(.stop)').waitFor()
   await shotPanel('light-model-error.png')
-  await ui.getByRole('button', { name: '기본 모델로 되돌리기' }).click()
-  await until(async () => (await face().textContent()).includes('기본값'), 'face back to default')
-  assert.equal(settings().ai.claude.model, undefined)
-  await ask('fifth question')
-  await answered('claude[claude-default]')
-  assert.equal(lines(claudeLog).at(-2).setModel, null, 'set_model without a model goes back to the default')
-  pass('invalid and unknown models: readable errors and the way back to the default')
-
-  // 6) A model the account may not use (the CLI's synthetic model_not_found reply).
-  await picker().selectOption({ label: '직접 입력…' })
-  await ui.locator('.sidebar .model-select.custom input').fill('denied-model')
-  await ui.locator('.sidebar .model-select.custom input').press('Enter')
-  await ask('sixth question')
-  await ui.locator('.msg.error', { hasText: "모델 'denied-model'을(를) 사용할 수 없습니다" }).waitFor()
   // Page translation runs on the same model: its error says it is the model.
   const { activeId } = await ui.evaluate(() => window.browser.tabs.getState())
   await ui.evaluate(([id, url]) => window.browser.tabs.navigate(id, url), [activeId, base])
   await ui.locator('.translate-main').click({ timeout: 10000 })
-  await ui.locator('.translate', { hasText: "모델 'denied-model'을(를) 사용할 수 없어 번역하지 못했습니다" }).waitFor({ timeout: 10000 })
-  assert.ok(lines(claudeLog).some((e) => e.translate && e.model === 'denied-model'), 'translation used the panel model')
+  await ui.locator('.translate', { hasText: "모델 'fable'을(를) 사용할 수 없어 번역하지 못했습니다" }).waitFor({ timeout: 10000 })
+  assert.ok(lines(claudeLog).some((e) => e.translate && e.model === 'fable'), 'translation used the panel model')
   await ui.screenshot({ path: join(shots, 'light-translate-model-error.png') })
   await ui.getByRole('button', { name: '기본 모델로 되돌리기' }).click()
   await until(async () => (await face().textContent()).includes('기본값'), 'face back to default')
+  await ask('question after reverting Fable')
+  await answered('claude[claude-default] turn 4')
+  assert.equal(lines(claudeLog).at(-2).setModel, null, 'set_model without a model goes back to the default')
   pass('refused model shows the CLI error and can be reverted')
 
   // 7) Codex: the CLI's own model list, the model on turn/start, the default back in place.
   await ui.getByRole('tab', { name: 'Codex' }).click()
   const options = await picker('Codex').locator('option').allTextContents()
   assert.ok(options.includes('Fake Sol') && options.includes('Fake Luna'), `codex catalog used: ${options}`)
-  assert.ok(!options.includes('Hidden') && !options.includes('Bad'), 'hidden and invalid catalog entries dropped')
+  assert.deepEqual(await optionValues(picker('Codex')), ['', 'fake-sol', 'fake-luna', 'bogus-codex'])
+  await assert.rejects(ui.evaluate(() => window.browser.aiModels.set('codex', 'hidden')), /목록에 있는 모델/)
+  await assert.rejects(ui.evaluate(() => window.browser.aiModels.set('codex', 'gpt-6.2-sol')), /목록에 있는 모델/)
   await ask('codex one')
   await answered('codex turn 1')
   assert.equal(lines(codexLog).find((e) => e.threadStart).model, null)
@@ -311,9 +286,8 @@ try {
   await answered('codex turn 3')
   assert.equal(lines(codexLog).filter((e) => e.turn).at(-1).model, 'codex-default', 'default comes back by name, same thread')
   assert.equal(lines(codexLog).filter((e) => e.threadStart).length, 1)
-  await picker('Codex').selectOption({ label: '직접 입력…' })
-  await ui.locator('.sidebar .model-select.custom input').fill('bogus-codex')
-  await ui.locator('.sidebar .model-select.custom input').press('Enter')
+  await picker('Codex').selectOption('bogus-codex')
+  await until(() => settings().ai.codex?.model === 'bogus-codex', 'listed Codex model saved')
   await ask('codex four')
   await ui.locator('.msg.error', { hasText: "모델 'bogus-codex'을(를) 사용할 수 없습니다" }).waitFor()
   await ui.getByRole('button', { name: '기본 모델로 되돌리기' }).click()
@@ -324,15 +298,8 @@ try {
   await menuCommand('AI 모델…')
   const dialog = ui.locator('.model-dialog')
   await dialog.waitFor()
-  await dialog.getByLabel('Claude 모델').selectOption({ label: '직접 입력…' })
-  const dialogCustom = dialog.getByRole('textbox', { name: 'Claude 모델' })
-  await dialogCustom.focus()
-  await ui.keyboard.insertText(tooLongModel)
-  assert.equal(await dialogCustom.inputValue(), tooLongModel)
-  await dialogCustom.press('Enter')
-  await dialog.getByRole('alert').filter({ hasText: '100자 이하' }).waitFor()
-  assert.equal(settings().ai.claude?.model, undefined, 'dialog leaves the default selected after rejection')
-  await dialogCustom.press('Escape')
+  assert.deepEqual(await optionValues(dialog.getByLabel('Claude 모델')), claudeOptions)
+  assert.deepEqual(await optionValues(dialog.getByLabel('Codex 모델')), ['', 'fake-sol', 'fake-luna', 'bogus-codex'])
   await dialog.getByLabel('Claude 모델').selectOption('haiku')
   await dialog.getByLabel('Codex 모델').selectOption('fake-luna')
   // The panel (on Codex) follows the dialog.
@@ -361,23 +328,24 @@ try {
   await (await app.browserWindow(privateUi)).evaluate((win) => win.close())
   pass('incognito window can change the shared setting')
 
-  // 10) The choice survives a restart. An invalid PPB_CODEX_MODEL is ignored, not a lock.
+  // 10) Saved choices survive a restart, including an old off-list choice. Invalid env is ignored.
   await app.close()
+  const legacy = settings()
+  const longName = 'very-long-saved-model-name-for-the-face-' + 'z'.repeat(30)
+  legacy.ai.codex.model = longName
+  writeFileSync(settingsPath, JSON.stringify(legacy))
   await launch({ PPB_CODEX_MODEL: '$(id)' })
-  assert.equal(await picker().inputValue(), 'haiku')
+  await until(async () => (await picker().inputValue()) === 'haiku', 'Claude choice survives restart')
   await ui.getByRole('tab', { name: 'Codex' }).click()
-  assert.equal(await picker('Codex').inputValue(), 'fake-sol', 'invalid env model ignored; saved choice used')
+  await until(async () => (await picker('Codex').inputValue()) === longName, 'invalid env model ignored; saved choice used')
+  assert.equal(await picker('Codex').locator('option:checked').isDisabled(), true, 'off-list value is display-only')
+  await assert.rejects(ui.evaluate((model) => window.browser.aiModels.set('codex', model), longName), /목록에 있는 모델/)
   assert.equal(await picker('Codex').isDisabled(), false, 'not locked by an ignored env value')
   assert.match(await ui.locator('.sidebar .model-select').getAttribute('title'), /PPB_CODEX_MODEL의 값이 모델 이름으로 올바르지 않아 무시했습니다/)
   await menuCommand('AI 모델…')
   await ui.locator('.model-dialog').getByText('PPB_CODEX_MODEL의 값이 모델 이름으로 올바르지 않아 무시했습니다').waitFor()
   await ui.locator('.model-dialog').getByRole('button', { name: '닫기' }).click()
-  // A long custom name ends in … with the ▾ still showing; the title has the whole name.
-  const longName = 'very-long-custom-model-name-for-the-face-' + 'z'.repeat(30)
-  await picker('Codex').selectOption({ label: '직접 입력…' })
-  await ui.locator('.sidebar .model-select.custom input').fill(longName)
-  await ui.locator('.sidebar .model-select.custom input').press('Enter')
-  await until(async () => (await face().textContent()).includes('very-long'), 'face shows the long name')
+  // Keep the saved name in the title and the caret visible beside the truncated label.
   const faceLook = await ui.locator('.sidebar .model-select-face').evaluate((el) => {
     const name = el.querySelector('.model-select-name')
     const caret = el.querySelector('.model-select-caret').getBoundingClientRect()
@@ -387,7 +355,12 @@ try {
   assert.deepEqual(faceLook, { ellipsis: 'ellipsis', clipped: true, caretInside: true })
   assert.ok((await ui.locator('.sidebar .model-select').getAttribute('title')).includes(longName))
   await ui.locator('.sidebar').screenshot({ path: join(shots, 'light-long-model-name.png') })
+  await ask('use saved off-list Codex model')
+  await answered('codex turn 1')
+  assert.equal(lines(codexLog).filter((e) => e.threadStart).at(-1).model, longName)
   await picker('Codex').selectOption('fake-sol')
+  await until(() => settings().ai.codex?.model === 'fake-sol', 'off-list model replaced')
+  await until(async () => !(await optionValues(picker('Codex'))).includes(longName), 'off-list option removed')
   await ui.getByRole('tab', { name: 'Claude' }).click()
   await ask('after restart')
   await answered('claude[haiku]')
@@ -405,7 +378,7 @@ try {
   }
   pass('24 immediate replies survive model changes without dropping any text')
 
-  // 11) Four docks, light and dark.
+  // Four docks, light and dark.
   for (const theme of ['light', 'dark']) {
     await ui.evaluate((t) => window.browser.theme.select(t), theme)
     await ui.waitForFunction((t) => document.documentElement.dataset.theme === t, theme)
@@ -425,6 +398,21 @@ try {
   await ui.getByRole('button', { name: '오른쪽에 두기' }).click()
   await ui.evaluate(() => window.browser.theme.select('light'))
   pass('picker inside the panel in four docks, light and dark')
+
+  await app.close()
+  const envModel = 'configured-claude-model'
+  await launch({ PPB_CLAUDE_MODEL: envModel })
+  await until(async () => (await picker().inputValue()) === envModel, 'picker shows environment model')
+  assert.equal(await picker().isDisabled(), true, 'valid off-list env value locks the picker')
+  await menuCommand('AI 모델…')
+  const envDialog = ui.locator('.model-dialog')
+  await until(async () => (await envDialog.getByLabel('Claude 모델').inputValue()) === envModel, 'dialog shows environment model')
+  assert.equal(await envDialog.getByLabel('Claude 모델').isDisabled(), true)
+  await envDialog.getByRole('button', { name: '닫기' }).click()
+  await ask('use off-list environment model')
+  await answered(`claude[${envModel}] turn 1`)
+  assert.equal(settings().ai.claude.model, 'haiku', 'environment override leaves the saved choice intact')
+  pass('valid off-list environment model is applied and locks both pickers')
 
   console.log(`\n${passed} passed. screenshots: ${shots}`)
 } finally {

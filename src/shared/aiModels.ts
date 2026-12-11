@@ -12,8 +12,8 @@ export interface AiModelPreset {
 }
 
 /**
- * The picker's list besides 기본값 and 직접 입력. Claude takes aliases that follow the latest
- * model of each family; Codex's list is replaced by the CLI's own (`model/list`) when it answers.
+ * The picker's list besides 기본값. Claude takes aliases that follow the latest
+ * model of each family; Codex's list is replaced by the CLI's own (`codex debug models`) when it answers.
  */
 export const AI_MODEL_PRESETS: Record<AiAgentId, AiModelPreset[]> = {
   claude: [
@@ -78,16 +78,13 @@ export function modelLabel(state: AiAgentModel | undefined, model: string | null
 export const MODEL_TEXT = {
   defaultModel: '기본값',
   defaultHint: 'CLI 기본 모델',
-  custom: '직접 입력…',
-  customPlaceholder: '모델 이름 (예: claude-sonnet-5-5)',
-  apply: '적용',
-  cancel: '취소',
   pickerLabel: (agent: string) => `${agent} 모델`,
   pickerTitle: (agent: string, model: string) => `${agent} 모델: ${model} (눌러서 바꾸기)`,
   appliesNext: '다음 메시지부터 적용됩니다',
   busy: '답변 중에는 모델을 바꿀 수 없습니다',
   lockedByEnv: (variable: string) => `환경변수 ${variable}로 지정되어 있어 바꿀 수 없습니다`,
-  invalid: '모델 이름은 100자 이하로, 영문, 숫자와 . _ - : / [ ] 만 쓸 수 있습니다.',
+  notSelectable: '목록에 있는 모델만 선택할 수 있습니다.',
+  invalid: '모델 이름이 올바르지 않습니다.',
   envIgnored: (variable: string) => `환경변수 ${variable}의 값이 모델 이름으로 올바르지 않아 무시했습니다`,
   /** Translation runs on the panel's model; the CLI refused it. */
   translateUnavailable: (agent: string, model: string) =>
