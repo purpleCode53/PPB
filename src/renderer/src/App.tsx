@@ -288,7 +288,7 @@ export function App(): React.JSX.Element {
             />
           </div>
         )}
-        {docking && <PanelDockPreview side={dock.preview?.side ?? null} size={dock.previewSize} />}
+        {dock.preview?.side && <PanelDockPreview side={dock.preview.side} size={dock.previewSize} />}
         {overviewOpen && (
           <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
         )}

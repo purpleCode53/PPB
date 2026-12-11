@@ -86,7 +86,7 @@ async function dockPanel(ui, side) {
   await ui.locator(`.main[data-dock="${side}"]`).waitFor()
 }
 
-async function dockDragShot(ui, side, name, fill) {
+async function dockDragShot(ui, side, name) {
   const grip = ui.getByRole('button', { name: 'AI 패널 위치' })
   const { x, y, width, height } = await grip.boundingBox()
   const cx = x + width / 2
@@ -94,19 +94,25 @@ async function dockDragShot(ui, side, name, fill) {
   await ui.mouse.move(cx, cy)
   await ui.mouse.down()
   await ui.mouse.move(cx + 8, cy)
-  const target = ui.locator(`.panel-dock-target[data-edge="${side}"]`)
+  const target = ui.locator(`.panel-dock-placement[data-edge="${side}"]`)
   try {
+    const main = await ui.locator('.main').boundingBox()
+    await ui.mouse.move(main.x + main.width / 2, main.y + main.height * (side === 'top' ? 0.05 : 0.95), { steps: 8 })
     await target.waitFor()
-    const rect = await target.boundingBox()
-    await ui.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 8 })
-    await ui.locator(`.panel-dock-target[data-edge="${side}"][data-active="true"]`).waitFor()
-    if (fill) {
-      const colors = await target.evaluate((el) => {
-        const { backgroundColor, color } = getComputedStyle(el)
-        return { backgroundColor, color }
-      })
-      assert.deepEqual(colors, { backgroundColor: fill, color: 'rgb(0, 0, 0)' })
-    }
+    assert.equal(await ui.locator('.panel-dock-target').count(), 0)
+    const colors = await target.evaluate((el) => {
+      const style = getComputedStyle(el)
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--accent)'
+      probe.style.backgroundColor = 'var(--accent-soft)'
+      el.append(probe)
+      const tokens = getComputedStyle(probe)
+      const result = { border: style.borderTopColor, fill: style.backgroundColor, accent: tokens.color, soft: tokens.backgroundColor }
+      probe.remove()
+      return result
+    })
+    assert.equal(colors.border, colors.accent)
+    assert.equal(colors.fill, colors.soft)
     await shot(ui, name)
   } finally {
     await ui.keyboard.press('Escape')
@@ -280,7 +286,7 @@ try {
   assert.equal(await ui.locator('.panel-dock-menu').evaluate((el) => getComputedStyle(el).backgroundColor), panelColor)
   await shot(ui, 'dark-custom-panel-top-menu.png')
   await ui.keyboard.press('Escape')
-  await dockDragShot(ui, 'top', 'dark-custom-panel-top-drag.png', 'rgb(110, 219, 180)')
+  await dockDragShot(ui, 'top', 'dark-custom-panel-top-drag.png')
   await menu(app, '테마…')
   const basePicker = ui.getByLabel('기본 테마')
   await basePicker.selectOption('light')

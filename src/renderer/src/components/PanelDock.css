@@ -219,41 +219,17 @@ body[data-panel-resizing='height'], body[data-panel-resizing='height'] * { curso
   user-select: none;
 }
 
-.panel-dock-target, .panel-dock-placement { position: absolute; }
-
-.panel-dock-target {
-  display: grid;
-  place-items: center;
-  border: 1px dashed var(--accent);
-  border-radius: 8px;
-  color: var(--text);
-  /* The panel header can sit behind these targets on a horizontal dock. */
-  background: color-mix(in srgb, var(--accent) 12%, var(--sidebar));
-  font-weight: 600;
+.panel-dock-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-
-.panel-dock-target[data-active='true'] {
-  background: var(--accent-fill);
-  color: var(--accent-ink);
-  border-style: solid;
-}
-
-.panel-dock-target:is([data-edge='left'], [data-edge='right']) {
-  inset-block: 23%;
-  width: min(22%, 160px);
-}
-
-.panel-dock-target:is([data-edge='top'], [data-edge='bottom']) {
-  inset-inline: 23%;
-  height: min(22%, 90px);
-}
-
-.panel-dock-target[data-edge='left'] { left: 4px; }
-.panel-dock-target[data-edge='right'] { right: 4px; }
-.panel-dock-target[data-edge='top'] { top: 4px; }
-.panel-dock-target[data-edge='bottom'] { bottom: 4px; }
 
 .panel-dock-placement {
+  position: absolute;
   border: 2px solid var(--accent);
   background: var(--accent-soft);
 }
