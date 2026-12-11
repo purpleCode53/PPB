@@ -161,6 +161,7 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
 }
 
 interface SidebarProps {
+  dockControl: React.ReactNode
   tab: TabInfo | null
   tabs: TabInfo[]
   /** Captures waiting to go with the next question (from the capture preview's "AI에게 묻기"). */
@@ -175,6 +176,7 @@ interface SidebarProps {
 }
 
 export function AiSidebar({
+  dockControl,
   tab,
   tabs,
   attachments = [],
@@ -411,6 +413,7 @@ export function AiSidebar({
   return (
     <aside className="sidebar">
       <header>
+        {dockControl}
         <div className="agent-tabs" role="tablist" aria-label="AI 에이전트">
           {agents.map((a) => (
             <button
@@ -435,71 +438,73 @@ export function AiSidebar({
         </button>
       </header>
 
-      <div
-        className="messages"
-        ref={listRef}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-        }}
-      >
-        {messages.length === 0 && (
-          <div className="empty">
-            {current && !current.available ? (
-              <p className="hint">
-                {current.label} CLI를 찾지 못했습니다. {current.setupHint}
-              </p>
-            ) : (
-              <>
+      <div className="conversation">
+        <div
+          className="messages"
+          ref={listRef}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+          }}
+        >
+          {messages.length === 0 && (
+            <div className="empty">
+              {current && !current.available ? (
                 <p className="hint">
-                  지금 보는 페이지에 대해 묻거나 탭에서 할 일을 시켜 보세요. 필요하면 {current?.label ?? 'AI'}가
-                  브라우저를 직접 클릭·입력하며 확인합니다.
+                  {current.label} CLI를 찾지 못했습니다. {current.setupHint}
                 </p>
-                <div className="suggestions">
-                  {(sentCount > 1 ? MULTI_SUGGESTIONS : SUGGESTIONS).map((s) => (
-                    <button key={s} onClick={() => void send(s)} disabled={sentCount === 0}>
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+              ) : (
+                <>
+                  <p className="hint">
+                    지금 보는 페이지에 대해 묻거나 탭에서 할 일을 시켜 보세요. 필요하면 {current?.label ?? 'AI'}가
+                    브라우저를 직접 클릭·입력하며 확인합니다.
+                  </p>
+                  <div className="suggestions">
+                    {(sentCount > 1 ? MULTI_SUGGESTIONS : SUGGESTIONS).map((s) => (
+                      <button key={s} onClick={() => void send(s)} disabled={sentCount === 0}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div key={i} className="msg user">
+                {m.pages?.map((p, j) => (
+                  <div key={j} className="msg-page" title={p.url}>
+                    {p.title || p.url}
+                  </div>
+                ))}
+                {m.images && (
+                  <div className="msg-images">
+                    {m.images.map((png, j) => (
+                      <AttachmentThumb key={j} png={png} alt="첨부한 캡처" />
+                    ))}
+                  </div>
+                )}
+                {m.text}
+              </div>
+            ) : m.role === 'assistant' ? (
+              <AssistantTurn key={i} message={m} />
+            ) : (
+              <div key={i} className="msg error">
+                {m.text}
+              </div>
+            )
+          )}
+        </div>
+
+        {confirms.length > 0 && (
+          <div className="confirm-stack">
+            {confirms.map((r) => (
+              <ConfirmCard key={r.id} request={r} onDone={() => dropConfirm(r.id)} onTakeOver={takeOver} />
+            ))}
           </div>
         )}
-        {messages.map((m, i) =>
-          m.role === 'user' ? (
-            <div key={i} className="msg user">
-              {m.pages?.map((p, j) => (
-                <div key={j} className="msg-page" title={p.url}>
-                  {p.title || p.url}
-                </div>
-              ))}
-              {m.images && (
-                <div className="msg-images">
-                  {m.images.map((png, j) => (
-                    <AttachmentThumb key={j} png={png} alt="첨부한 캡처" />
-                  ))}
-                </div>
-              )}
-              {m.text}
-            </div>
-          ) : m.role === 'assistant' ? (
-            <AssistantTurn key={i} message={m} />
-          ) : (
-            <div key={i} className="msg error">
-              {m.text}
-            </div>
-          )
-        )}
       </div>
-
-      {confirms.length > 0 && (
-        <div className="confirm-stack">
-          {confirms.map((r) => (
-            <ConfirmCard key={r.id} request={r} onDone={() => dropConfirm(r.id)} onTakeOver={takeOver} />
-          ))}
-        </div>
-      )}
 
       <form
         className="composer"
