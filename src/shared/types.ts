@@ -56,6 +56,7 @@ export interface LoadError {
 }
 
 export interface TabsState {
+  incognito?: boolean
   tabs: TabInfo[]
   activeId: number | null
 }

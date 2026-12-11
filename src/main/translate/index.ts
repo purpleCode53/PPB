@@ -12,6 +12,7 @@ import {
 import type { TabManager } from '../tabs'
 import { listAgents } from '../ai'
 import { readJson, writeJson } from '../bookmarks'
+import { isIncognito } from '../incognito'
 import { handle, on } from '../security'
 import { baseLang, detectLanguage } from './lang'
 import { buildPrompt, callAgent, parseReply, TranslateError } from './engine'
@@ -133,7 +134,7 @@ export class PageTranslator {
 
   private attach(id: number): void {
     const wc = this.tabs.webContentsOf(id)
-    if (!wc || this.entries.has(id)) return
+    if (!wc || isIncognito(wc) || this.entries.has(id)) return
     this.entries.set(id, { state: { tabId: id, offer: false, status: 'idle' } })
     wc.on('did-start-navigation', (details) => {
       // A new document: whatever was translated is gone with the old one.
@@ -583,7 +584,8 @@ function describe(err: unknown): string {
 }
 
 /** IPC for the UI window (toolbar button). `get` returns the translator of the window that asks. */
-export function registerTranslateIpc(get: (sender: WebContents) => PageTranslator | null): void {
+export function registerTranslateIpc(forWindow: (sender: WebContents) => PageTranslator | null): void {
+  const get = (sender: WebContents): PageTranslator | null => isIncognito(sender) ? null : forWindow(sender)
   const tabId = (v: unknown): number | null => (Number.isInteger(v) ? (v as number) : null)
   handle(TRANSLATE_IPC.state, (e, id: unknown) => {
     const t = tabId(id)
@@ -606,7 +608,8 @@ export function registerTranslateIpc(get: (sender: WebContents) => PageTranslato
     const t = tabId(id)
     if (t !== null && typeof x === 'number' && typeof y === 'number') return get(e.sender)?.showMenu(t, x, y)
   })
-  on(TRANSLATE_IPC.setAgent, (_e, agent: unknown) => {
+  on(TRANSLATE_IPC.setAgent, (e, agent: unknown) => {
+    if (isIncognito(e.sender)) return
     if (agent === 'claude' || agent === 'codex') panelAgent = agent
   })
 }

@@ -4,6 +4,7 @@ import { basename, extname, isAbsolute, join, normalize } from 'node:path'
 import { app, BrowserWindow, dialog, session, shell, type DownloadItem } from 'electron'
 import { DOWNLOAD_IPC, type DownloadEntry, type DownloadOpenResult, type DownloadState } from '@shared/downloads'
 import { readJson, writeJson } from './bookmarks'
+import { isIncognito } from './incognito'
 import { handle } from './security'
 
 /**
@@ -57,17 +58,28 @@ let diskTimer: NodeJS.Timeout | null = null
 /** Call once after `app.whenReady()`. */
 export function registerDownloads(): void {
   entries = load()
-  session.defaultSession.on('will-download', (_event, item) => track(item))
-
-  handle(DOWNLOAD_IPC.list, () => list())
-  handle(DOWNLOAD_IPC.open, (e, id: unknown) => open(BrowserWindow.fromWebContents(e.sender), id))
-  handle(DOWNLOAD_IPC.reveal, (_e, id: unknown) => reveal(id))
-  handle(DOWNLOAD_IPC.cancel, (_e, id: unknown) => {
-    if (typeof id === 'string') live.get(id)?.cancel()
+  // Private partitions use Electron's download dialog without registering any record listeners.
+  const regular = session.defaultSession
+  regular.on('will-download', (_event, item, contents) => {
+    const source = contents?.session ?? regular
+    if (!isIncognito(source)) track(item)
   })
-  handle(DOWNLOAD_IPC.retry, (e, id: unknown) => retry(e.sender, id))
-  handle(DOWNLOAD_IPC.remove, (_e, id: unknown) => remove(id))
-  handle(DOWNLOAD_IPC.clear, () => {
+
+  handle(DOWNLOAD_IPC.list, (e) => isIncognito(e.sender) ? [] : list())
+  handle(DOWNLOAD_IPC.open, (e, id: unknown) => {
+    if (!isIncognito(e.sender)) return open(BrowserWindow.fromWebContents(e.sender), id)
+    return 'missing' satisfies DownloadOpenResult
+  })
+  handle(DOWNLOAD_IPC.reveal, (e, id: unknown) => !isIncognito(e.sender) && reveal(id))
+  handle(DOWNLOAD_IPC.cancel, (e, id: unknown) => {
+    if (!isIncognito(e.sender) && typeof id === 'string') live.get(id)?.cancel()
+  })
+  handle(DOWNLOAD_IPC.retry, (e, id: unknown) => !isIncognito(e.sender) && retry(e.sender, id))
+  handle(DOWNLOAD_IPC.remove, (e, id: unknown) => {
+    if (!isIncognito(e.sender)) remove(id)
+  })
+  handle(DOWNLOAD_IPC.clear, (e) => {
+    if (isIncognito(e.sender)) return
     for (const entry of entries) if (entry.state !== 'progressing') stopLive(entry.id)
     entries = entries.filter((x) => x.state === 'progressing')
     changed(true)
@@ -175,7 +187,7 @@ function changed(important: boolean): void {
 function broadcast(): void {
   const list_ = list()
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send(DOWNLOAD_IPC.changed, list_)
+    if (!win.isDestroyed() && !isIncognito(win.webContents)) win.webContents.send(DOWNLOAD_IPC.changed, list_)
   }
 }
 

@@ -11,12 +11,13 @@ const sessionStart = Date.now()
 const BAR_MS = 10_000
 
 /** The download list, kept current. */
-export function useDownloads(): DownloadEntry[] {
+export function useDownloads(enabled: boolean): DownloadEntry[] {
   const [entries, setEntries] = useState<DownloadEntry[]>([])
   useEffect(() => {
+    if (!enabled) return
     void api().list().then(setEntries)
     return api().onChanged(setEntries)
-  }, [])
+  }, [enabled])
   return entries
 }
 

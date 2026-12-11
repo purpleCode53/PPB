@@ -8,6 +8,8 @@ import { TranslateButton } from './TranslateButton'
 interface Props {
   tab: TabInfo | null
   sidebarOpen: boolean
+  incognito?: boolean
+  aiAvailable: boolean
   onToggleSidebar: () => void
   onCaptured: (preview: CapturePreview) => void
   overviewOpen: boolean
@@ -23,6 +25,8 @@ interface Props {
 export function Toolbar({
   tab,
   sidebarOpen,
+  incognito,
+  aiAvailable,
   onToggleSidebar,
   onCaptured,
   overviewOpen,
@@ -96,7 +100,7 @@ export function Toolbar({
   }, [tab?.id, tab?.isNewTab])
 
   return (
-    <div className="toolbar">
+    <div className={incognito ? 'toolbar incognito' : 'toolbar'}>
       <button disabled={!tab?.canGoBack} onClick={() => tab && void api.back(tab.id)} aria-label="뒤로">
         ‹
       </button>
@@ -125,11 +129,12 @@ export function Toolbar({
           onBlur={() => setEditing(false)}
           onKeyDown={onAddressKeyDown}
           placeholder="검색어 또는 URL 입력"
+          autoComplete={incognito ? 'off' : undefined}
           spellCheck={false}
         />
       </form>
       <BookmarkStar tab={tab} />
-      <TranslateButton tab={tab} />
+      {aiAvailable && <TranslateButton tab={tab} />}
       {capturing && <span className="capture-status">캡처 중…</span>}
       {captureError && <span className="capture-status error">캡처 실패: {captureError}</span>}
       <button disabled={!tab || capturing} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">
@@ -158,9 +163,12 @@ export function Toolbar({
           {aiBusy} 작업 중 · 멈추기
         </button>
       )}
-      <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label="AI 패널">
-        AI
-      </button>
+      {incognito && <span className="incognito-badge">시크릿</span>}
+      {aiAvailable && (
+        <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label="AI 패널">
+          AI
+        </button>
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import {
   IPC,
   MAX_ASK_TABS,
@@ -21,7 +21,8 @@ import { registerPasswordIpc, setPasswordAutofillBlocked } from './passwords'
 import { registerCommandsIpc } from './commands'
 import { registerDownloads } from './downloads'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
-import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
+import { guardUiWindow, handle, installPermissionHandlers, installSecurityGuards, on, setTabResolver } from './security'
+import { clearIncognitoSession, createIncognitoSession, isIncognito } from './incognito'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
 import { getHistory, registerHistoryIpc } from './history'
 import { attachImage, clearAttachments, discardAttachment, imageNote, takeAttachments } from './ai/attachments'
@@ -30,7 +31,9 @@ import { PageTranslator, registerTranslateIpc } from './translate'
 loadDevEnv()
 installSecurityGuards()
 
-let tabs: TabManager | null = null
+const windowTabs = new Map<number, TabManager>()
+const tabsFor = (sender?: WebContents): TabManager | undefined => sender && windowTabs.get(sender.id)
+let regularWindow: BrowserWindow | null = null
 let automation: Automation | null = null
 let ai: AiProvider | null = null
 /** Set while a question's tabs are being read; calling it abandons that question. */
@@ -41,17 +44,21 @@ let translator: PageTranslator | null = null
 /** Pinned tabs' URLs, restored when the app starts. */
 const pinnedTabsPath = (): string => join(app.getPath('userData'), 'pinned-tabs.json')
 
-function createWindow(): void {
+function createWindow(privateWindow = false): void {
+  if (!privateWindow && regularWindow) return regularWindow.focus()
+  const isolated = privateWindow ? createIncognitoSession() : undefined
+  const clearPermissions = isolated && installPermissionHandlers(isolated)
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 640,
     minHeight: 400,
     show: false,
-    backgroundColor: '#eef0f3',
+    backgroundColor: privateWindow ? '#242631' : '#eef0f3',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {
+      session: isolated,
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -63,7 +70,7 @@ function createWindow(): void {
   // Pages are torn down while the window closes; that must not read as "the user unpinned them".
   let closing = false
   win.on('close', () => (closing = true))
-  tabs = new TabManager(
+  const tabs = new TabManager(
     win,
     (state) => win.webContents.send(IPC.tabsState, state),
     (urls) => {
@@ -75,30 +82,34 @@ function createWindow(): void {
       }
     }
   )
-  const tabManager = tabs
+  const senderId = win.webContents.id
+  windowTabs.set(senderId, tabs)
   tabs.on('added', (id) => {
-    const wc = tabManager.webContentsOf(id)
+    const wc = tabs.webContentsOf(id)
     if (wc) getHistory().track(wc)
   })
   tabs.on('found', (id, result) => {
-    if (id === tabs?.activeTabId && !win.isDestroyed()) {
+    if (id === tabs.activeTabId && !win.isDestroyed()) {
       win.webContents.send(IPC.findResult, {
         activeMatchOrdinal: result.activeMatchOrdinal,
         matches: result.matches
       })
     }
   })
-  translator = new PageTranslator(tabs, win)
-  automation = new Automation(tabs, () => (win.isDestroyed() ? null : win.webContents))
-  if (loadSettings().automation.exposeEndpoint) {
-    void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
+  if (!privateWindow) {
+    regularWindow = win
+    translator = new PageTranslator(tabs, win)
+    automation = new Automation(tabs, () => (win.isDestroyed() ? null : win.webContents))
+    if (loadSettings().automation.exposeEndpoint) {
+      void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
+    }
   }
 
   win.once('ready-to-show', () => win.show())
   win.webContents.once('did-finish-load', () => {
-    if (!tabs || tabs.getState().tabs.length > 0) return
-    // The first window gets the pinned tabs back; later windows (Cmd+N-less "activate") would duplicate them.
-    if (BrowserWindow.getAllWindows().length === 1) {
+    if (tabs.getState().tabs.length > 0) return
+    // Only the regular window restores saved pins.
+    if (!privateWindow) {
       const saved = readJson<unknown>(pinnedTabsPath(), [])
       const urls = Array.isArray(saved) ? saved.filter((u): u is string => typeof u === 'string') : []
       for (const url of urls) tabs.create(url || undefined, undefined, { pinned: true, activate: false })
@@ -106,15 +117,24 @@ function createWindow(): void {
     tabs.create()
   })
   win.on('closed', () => {
-    // The agent's MCP server was attached to this window's tabs; start over with the next window.
+    windowTabs.delete(senderId)
+    tabs.dispose()
+    if (isolated) {
+      clearPermissions?.()
+      void clearIncognitoSession(isolated).catch((err) => {
+        console.warn('[incognito] session cleanup failed:', err)
+      })
+      return
+    }
+    regularWindow = null
+    cancelGather?.()
+    clearAttachments()
     ai?.dispose()
     ai = null
     automation?.stop()
     automation = null
     translator?.dispose()
     translator = null
-    tabs?.dispose()
-    tabs = null
   })
 
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -123,9 +143,10 @@ function createWindow(): void {
 
 function registerIpc(): void {
   registerCommandsIpc()
-  registerTranslateIpc(() => translator)
-  handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
+  registerTranslateIpc((sender) => sender === regularWindow?.webContents ? translator : null)
+  handle(IPC.tabsCreate, (e, url?: string) => tabsFor(e.sender)?.create(url))
   handle(IPC.tabsClose, (e, id: number) => {
+    const tabs = tabsFor(e.sender)
     // Pinned tabs are closed only from the tab menu (unpin first), so a stray click can't lose them.
     if (tabs?.isPinned(id)) return
     // Like Chrome (and Cmd+W in menu.ts), closing the last tab closes the window.
@@ -136,16 +157,16 @@ function registerIpc(): void {
     }
     tabs?.close(id)
   })
-  handle(IPC.tabsActivate, (_e, id: number) => tabs?.activate(id))
-  handle(IPC.tabsNavigate, (_e, id: number, input: string) => tabs?.navigate(id, input))
-  handle(IPC.tabsBack, (_e, id: number) => tabs?.back(id))
-  handle(IPC.tabsForward, (_e, id: number) => tabs?.forward(id))
-  handle(IPC.tabsReload, (_e, id: number) => tabs?.reload(id))
-  handle(IPC.tabsGetState, () => tabs?.getState() ?? { tabs: [], activeId: null })
-  handle(IPC.tabsThumbnails, () => tabs?.thumbnails() ?? [])
+  handle(IPC.tabsActivate, (e, id: number) => tabsFor(e.sender)?.activate(id))
+  handle(IPC.tabsNavigate, (e, id: number, input: string) => tabsFor(e.sender)?.navigate(id, input))
+  handle(IPC.tabsBack, (e, id: number) => tabsFor(e.sender)?.back(id))
+  handle(IPC.tabsForward, (e, id: number) => tabsFor(e.sender)?.forward(id))
+  handle(IPC.tabsReload, (e, id: number) => tabsFor(e.sender)?.reload(id))
+  handle(IPC.tabsGetState, (e) => tabsFor(e.sender)?.getState() ?? { tabs: [], activeId: null })
+  handle(IPC.tabsThumbnails, (e) => tabsFor(e.sender)?.thumbnails() ?? [])
   handle(IPC.tabsMenu, (e, id: number, x: number, y: number) => showTabMenu(e.sender, id, x, y))
   handle(IPC.bookmarksList, () => bookmarks?.list() ?? [])
-  handle(IPC.bookmarksToggle, (_e, tabId: number) => toggleBookmark(tabId))
+  handle(IPC.bookmarksToggle, (e, tabId: number) => toggleBookmark(tabsFor(e.sender), tabId))
   handle(IPC.bookmarksRename, (_e, id: string, title: string) => bookmarks?.rename(id, title))
   handle(IPC.bookmarksRemove, (_e, id: string) => bookmarks?.remove(id))
   handle(IPC.bookmarksCreateFolder, (_e, title: unknown, beforeId: unknown) =>
@@ -157,11 +178,13 @@ function registerIpc(): void {
   handle(IPC.bookmarksMenu, (e, id: unknown, x: number, y: number) =>
     showBookmarkMenu(e.sender, optionalId(id), Number(x) || 0, Number(y) || 0)
   )
-  handle(IPC.layoutPageSnapshot, () => activePageSnapshot())
-  on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
-  handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
-  handle(IPC.aiAgents, () => listAgents())
+  handle(IPC.layoutPageSnapshot, (e) => activePageSnapshot(tabsFor(e.sender)))
+  on(IPC.layoutSetBounds, (e, bounds: Bounds) => tabsFor(e.sender)?.setBounds(bounds))
+  handle(IPC.aiPageContext, (e) => tabsFor(e.sender)?.getActivePageContext() ?? null)
+  handle(IPC.aiAgents, (e) => isIncognito(e.sender) ? [] : listAgents())
   handle(IPC.aiAsk, async (e, question: string, options: AskOptions = {}) => {
+    if (isIncognito(e.sender)) throw new Error('시크릿 창에서는 AI를 사용할 수 없습니다.')
+    const tabs = tabsFor(e.sender)
     ai ??= createAiProvider({
       mcp: async (agent) => {
         if (!automation) throw new Error('브라우저 창이 없습니다.')
@@ -210,7 +233,8 @@ function registerIpc(): void {
       }
     })
   })
-  handle(IPC.aiStop, () => {
+  handle(IPC.aiStop, (e) => {
+    if (isIncognito(e.sender)) return
     cancelGather?.()
     // A pending confirmation is refused with the answer: the agent is told no, not left hanging.
     automation?.safety.cancel('사용자가 답변을 중단했습니다.')
@@ -218,28 +242,33 @@ function registerIpc(): void {
   })
   // 멈추기: unlike ■ (which lets the agent wind down and keep its browser connection), the agent
   // loses the tabs first, at once, and gets them back only with the next question.
-  handle(IPC.aiTakeOver, () => {
+  handle(IPC.aiTakeOver, (e) => {
+    if (isIncognito(e.sender)) return
     cancelGather?.()
     automation?.takeOver()
     ai?.stop()
   })
-  handle(IPC.aiConfirmAnswer, (_e, id: string, answer: ConfirmAnswer) => {
+  handle(IPC.aiConfirmAnswer, (e, id: string, answer: ConfirmAnswer) => {
+    if (isIncognito(e.sender)) return
     if (typeof id !== 'string' || !answer || typeof answer !== 'object') return
     const reason = !answer.allow && typeof answer.reason === 'string' ? answer.reason.slice(0, 1000) : undefined
     automation?.safety.answer(id, answer.allow === true ? { allow: true } : { allow: false, reason })
   })
-  handle(IPC.aiReset, () => {
+  handle(IPC.aiReset, (e) => {
+    if (isIncognito(e.sender)) return
     cancelGather?.()
     clearAttachments()
     automation?.safety.cancel('새 대화를 시작했습니다.')
     automation?.safety.forgetSites()
     ai?.reset()
   })
-  on(IPC.findStart, (_e, text: string, forward: boolean, newSearch: boolean) => {
+  on(IPC.findStart, (e, text: string, forward: boolean, newSearch: boolean) => {
+    const tabs = tabsFor(e.sender)
     const id = tabs?.activeTabId
     if (id != null) tabs?.find(id, text, forward, newSearch)
   })
-  on(IPC.findStop, (_e, focusPage: boolean) => {
+  on(IPC.findStop, (e, focusPage: boolean) => {
+    const tabs = tabsFor(e.sender)
     const id = tabs?.activeTabId
     if (id == null) return
     tabs?.stopFind(id)
@@ -247,35 +276,41 @@ function registerIpc(): void {
   })
   handle(IPC.captureMenu, (e, x: number, y: number) => showCaptureMenu(e.sender, x, y))
   handle(IPC.captureSave, async (e, id: number) => {
-    const path = await saveCapture(BrowserWindow.fromWebContents(e.sender), pendingCapture(id))
-    if (path) savedPaths.add(path)
+    const path = await saveCapture(BrowserWindow.fromWebContents(e.sender), pendingCapture(e.sender, id))
+    if (path && !e.sender.isDestroyed()) captureState(e.sender).savedPaths.add(path)
     return path
   })
-  handle(IPC.captureCopy, (_e, id: number) => copyCapture(pendingCapture(id)))
-  handle(IPC.captureDiscard, (_e, id: number) => void captures.delete(id))
+  handle(IPC.captureCopy, (e, id: number) => copyCapture(pendingCapture(e.sender, id)))
+  handle(IPC.captureDiscard, (e, id: number) => void captureState(e.sender).captures.delete(id))
   // Only files this session saved, so the UI can't be used to probe arbitrary paths.
-  handle(IPC.captureReveal, (_e, path: string) => {
-    if (savedPaths.has(path)) shell.showItemInFolder(path)
+  handle(IPC.captureReveal, (e, path: string) => {
+    if (captureState(e.sender).savedPaths.has(path)) shell.showItemInFolder(path)
   })
   // The preview's capture moves to the AI attachments (by id; the renderer never passes paths or bytes).
-  handle(IPC.captureAttachToAi, (_e, id: number) => {
-    const attachment = attachImage(pendingCapture(id).png)
-    captures.delete(id)
+  handle(IPC.captureAttachToAi, (e, id: number) => {
+    if (isIncognito(e.sender)) throw new Error('시크릿 창에서는 AI를 사용할 수 없습니다.')
+    const attachment = attachImage(pendingCapture(e.sender, id).png)
+    captureState(e.sender).captures.delete(id)
     return attachment
   })
-  handle(IPC.captureDiscardAttachment, (_e, id: number) => discardAttachment(Number(id)))
+  handle(IPC.captureDiscardAttachment, (e, id: number) => {
+    if (!isIncognito(e.sender)) discardAttachment(Number(id))
+  })
 }
 
 /** Adds the tab's page to the bookmarks, or removes it (star button, Cmd+D). */
-function toggleBookmark(tabId: number): void {
+function toggleBookmark(tabs: TabManager | undefined, tabId: number): void {
   const tab = tabs?.getState().tabs.find((t) => t.id === tabId)
   if (!tab || tab.isNewTab || !tab.url) return
-  bookmarks?.toggle({ url: tab.url, title: tab.title, favicon: tab.favicon })
+  const contents = tabs?.webContentsOf(tabId)
+  const favicon = contents && !isIncognito(contents) ? tab.favicon : undefined
+  bookmarks?.toggle({ url: tab.url, title: tab.title, favicon })
 }
 
 /** Native so it is drawn above the page view, like the capture menu. */
 function showTabMenu(sender: Electron.WebContents, id: number, x: number, y: number): Promise<void> {
   const win = BrowserWindow.fromWebContents(sender)
+  const tabs = tabsFor(sender)
   const tab = tabs?.getState().tabs.find((t) => t.id === id)
   if (!win || !tabs || !tab) return Promise.resolve()
   const manager = tabs
@@ -304,7 +339,7 @@ function optionalId(value: unknown): string | null {
  * The active page as a JPEG, so the UI can show it while the page view is moved away for HTML
  * that has to sit where the page is (folder menus). Null for no page or a failed capture.
  */
-async function activePageSnapshot(): Promise<Uint8Array | null> {
+async function activePageSnapshot(tabs: TabManager | undefined): Promise<Uint8Array | null> {
   const id = tabs?.activeTabId
   const wc = id != null ? tabs?.webContentsOf(id) : undefined
   if (!wc || wc.isDestroyed()) return null
@@ -330,6 +365,7 @@ function showBookmarkMenu(
   y: number
 ): Promise<BookmarkMenuAction> {
   const win = BrowserWindow.fromWebContents(sender)
+  const tabs = tabsFor(sender)
   const store = bookmarks
   const node = id ? store?.get(id) : undefined
   if (!win || !store || (id && !node)) return Promise.resolve(null)
@@ -403,14 +439,26 @@ async function deleteFolder(win: BrowserWindow, id: string): Promise<void> {
   bookmarks.removeFolder(id, response === 1)
 }
 
-/** Captures waiting in a preview, by id. Removed when the preview closes. */
-const captures = new Map<number, Capture>()
-let nextCaptureId = 1
-/** Paths saved from a capture preview this session; the only ones `capture:reveal` will show. */
-const savedPaths = new Set<string>()
+interface CaptureState {
+  captures: Map<number, Capture>
+  savedPaths: Set<string>
+}
 
-function pendingCapture(id: number): Capture {
-  const capture = captures.get(id)
+const capturesByWindow = new WeakMap<WebContents, CaptureState>()
+let nextCaptureId = 1
+
+function captureState(sender: WebContents): CaptureState {
+  let state = capturesByWindow.get(sender)
+  if (!state) {
+    state = { captures: new Map(), savedPaths: new Set() }
+    capturesByWindow.set(sender, state)
+    sender.once('destroyed', () => capturesByWindow.delete(sender))
+  }
+  return state
+}
+
+function pendingCapture(sender: WebContents, id: number): Capture {
+  const capture = captureState(sender).captures.get(id)
   if (!capture) throw new Error('캡처를 찾을 수 없습니다.')
   return capture
 }
@@ -418,6 +466,7 @@ function pendingCapture(id: number): Capture {
 /** Native menu so it is drawn above the page view (an HTML dropdown would sit underneath it). */
 function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Promise<CapturePreview | null> {
   const win = BrowserWindow.fromWebContents(sender)
+  const tabs = tabsFor(sender)
   const activeId = tabs?.activeTabId
   const wc = activeId != null ? tabs?.webContentsOf(activeId) : undefined
   if (!win || !wc) return Promise.resolve(null)
@@ -429,7 +478,8 @@ function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Pr
       if (!sender.isDestroyed()) sender.send(IPC.captureStarted)
       capturePage(wc, mode).then((capture) => {
         const id = nextCaptureId++
-        captures.set(id, capture)
+        if (sender.isDestroyed()) return resolve(null)
+        captureState(sender).captures.set(id, capture)
         resolve({ id, png: capture.png, width: capture.width, height: capture.height })
       }, reject)
     }
@@ -450,17 +500,23 @@ app.whenReady().then(() => {
   bookmarks = new BookmarkStore((list) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.bookmarksChanged, list)
   })
-  buildAppMenu({ getTabs: () => tabs, createWindow, toggleBookmark })
+  buildAppMenu({ getTabs: (win) => tabsFor(win?.webContents), createWindow, toggleBookmark })
   registerIpc()
-  setTabResolver((contents) => tabs?.idOf(contents))
+  setTabResolver((contents) => {
+    for (const tabs of windowTabs.values()) {
+      const id = tabs.idOf(contents)
+      if (id !== undefined) return id
+    }
+    return undefined
+  })
   registerPasswordIpc()
-  registerHistoryIpc(() => tabs)
+  registerHistoryIpc(tabsFor)
   registerDownloads()
   // Saved passwords are never offered or filled while an AI agent may be driving the tabs.
   setPasswordAutofillBlocked(() => automation?.agentBusy() ?? false)
   createWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (!regularWindow) createWindow()
   })
 })
 

@@ -7,10 +7,13 @@ import {
   ipcMain,
   session,
   shell,
+  type Session,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type WebContents
 } from 'electron'
+
+import { isIncognito } from './incognito'
 
 /**
  * App-wide Electron hardening. Web pages run in sandboxed tabs without a preload; only the UI
@@ -46,7 +49,7 @@ export function installSecurityGuards(): void {
     })
   })
 
-  void app.whenReady().then(() => installPermissionHandlers())
+  void app.whenReady().then(() => installPermissionHandlers(session.defaultSession))
 }
 
 /** The UI window must never leave its own page: a dropped file or link would otherwise load there with the preload API. */
@@ -105,6 +108,7 @@ export function on(channel: string, listener: (event: IpcMainEvent, ...args: any
 export interface TabSender {
   tabId: number
   origin: string
+  contents: WebContents
 }
 
 /** Maps a webContents to its tab id; set by whoever owns the tabs (index.ts). */
@@ -126,7 +130,7 @@ function tabSender(event: IpcMainEvent | IpcMainInvokeEvent): TabSender | null {
   try {
     const url = new URL(frame.url)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
-    return { tabId, origin: url.origin }
+    return { tabId, origin: url.origin, contents: event.sender }
   } catch {
     return null
   }
@@ -166,9 +170,6 @@ const ASK_LABELS: Record<string, string> = {
   midiSysex: 'MIDI 기기'
 }
 
-/** Decisions the user made this session, by `${origin} ${permission}`. Not persisted. */
-const decisions = new Map<string, boolean>()
-
 function originOf(url: string): string {
   try {
     return new URL(url).origin
@@ -177,10 +178,15 @@ function originOf(url: string): string {
   }
 }
 
-function installPermissionHandlers(): void {
-  const ses = session.defaultSession
+export function installPermissionHandlers(ses: Session): () => void {
+  const decisions = new Map<string, boolean>()
+  let closed = false
+  const detail = isIncognito(ses)
+    ? '허용하면 이 시크릿 창을 닫을 때까지 기억합니다.'
+    : '허용하면 이 앱을 다시 시작할 때까지 기억합니다.'
 
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (closed) return callback(false)
     // The UI itself needs nothing beyond what's always allowed.
     if (uiContents.has(contents.id)) return callback(ALWAYS_ALLOWED.has(permission))
     if (ALWAYS_ALLOWED.has(permission)) return callback(true)
@@ -204,15 +210,16 @@ function installPermissionHandlers(): void {
     const known = decisions.get(key)
     if (known !== undefined) return callback(known)
 
-    void ask(contents, `${origin}에서 ${what} 사용 권한을 요청합니다.`, '허용하면 이 앱을 다시 시작할 때까지 기억합니다.')
+    void ask(contents, `${origin}에서 ${what} 사용 권한을 요청합니다.`, detail)
       .then((allowed) => {
-        decisions.set(key, allowed)
-        callback(allowed)
-      })
+        if (!closed) decisions.set(key, allowed)
+        callback(!closed && allowed)
+      }, () => callback(false))
   })
 
   // Synchronous checks (navigator.permissions.query, Notification.permission, ...).
   ses.setPermissionCheckHandler((contents, permission, requestingOrigin) => {
+    if (closed) return false
     if (ALWAYS_ALLOWED.has(permission)) return true
     if (contents && uiContents.has(contents.id)) return false
     for (const [key, allowed] of decisions) {
@@ -223,10 +230,15 @@ function installPermissionHandlers(): void {
 
   // No USB/HID/serial/Bluetooth access for web pages.
   ses.setDevicePermissionHandler(() => false)
+  return () => {
+    closed = true
+    decisions.clear()
+  }
 }
 
 function ask(contents: WebContents, message: string, detail: string): Promise<boolean> {
-  const win = BrowserWindow.fromWebContents(contents) ?? BrowserWindow.getFocusedWindow()
+  const win = BrowserWindow.fromWebContents(contents) ??
+    BrowserWindow.getAllWindows().find((window) => window.webContents.session === contents.session)
   const options: Electron.MessageBoxOptions = {
     type: 'question',
     buttons: ['차단', '허용'],
@@ -247,7 +259,7 @@ const NEVER_EXTERNAL = /^(file|javascript|data|blob|about|chrome|devtools|view-s
  * like Chrome's "Open in app?" prompt. Local and internal schemes are always refused.
  */
 export async function confirmOpenExternal(contents: WebContents, url: string): Promise<boolean> {
-  if (!url || NEVER_EXTERNAL.test(url) || /^https?:/i.test(url)) return false
+  if (isIncognito(contents) || !url || NEVER_EXTERNAL.test(url) || /^https?:/i.test(url)) return false
   const scheme = url.slice(0, url.indexOf(':'))
   const allowed = await ask(
     contents,

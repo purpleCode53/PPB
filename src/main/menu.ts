@@ -1,13 +1,14 @@
 import { BaseWindow, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
 import { IPC, type UiCommand } from '@shared/types'
+import { isIncognito } from './incognito'
 import type { TabManager } from './tabs'
 
 interface MenuDeps {
-  /** The current window's tabs, or null when no window is open. */
-  getTabs(): TabManager | null
-  createWindow(): void
+  /** The selected window's tabs, when the window belongs to PPB. */
+  getTabs(win: Win): TabManager | undefined
+  createWindow(incognito?: boolean): void
   /** Adds or removes the tab's page in the bookmarks. */
-  toggleBookmark(tabId: number): void
+  toggleBookmark(tabs: TabManager, tabId: number): void
 }
 
 type Win = BrowserWindow | undefined
@@ -22,17 +23,19 @@ const asBrowserWindow = (win: BaseWindow | undefined): Win => (win instanceof Br
  */
 export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps): void {
   const isMac = process.platform === 'darwin'
+  const targetWindow = (win?: BaseWindow): Win => asBrowserWindow(win) ?? BrowserWindow.getFocusedWindow() ?? undefined
+  const tabsFor = (win?: BaseWindow): TabManager | undefined => getTabs(targetWindow(win))
 
   /** Runs `fn` with the active tab, if there is one. */
   const onActive =
     (fn: (tabs: TabManager, id: number) => void) =>
-    (): void => {
-      const tabs = getTabs()
+    (_item: unknown, win?: BaseWindow): void => {
+      const tabs = tabsFor(win)
       const id = tabs?.activeTabId
       if (tabs && id != null) fn(tabs, id)
     }
-  const activeContents = (): Electron.WebContents | undefined => {
-    const tabs = getTabs()
+  const activeContents = (win?: BaseWindow): Electron.WebContents | undefined => {
+    const tabs = tabsFor(win)
     const id = tabs?.activeTabId
     return id != null ? tabs?.webContentsOf(id) : undefined
   }
@@ -40,14 +43,24 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
   const toUi =
     (command: UiCommand) =>
     (_item: unknown, win: BaseWindow | undefined): void => {
-      const target = asBrowserWindow(win) ?? BrowserWindow.getAllWindows()[0]
+      const target = targetWindow(win)
       if (!target) return
+      if (isIncognito(target.webContents)) {
+        if (command === 'passwords') return
+        if (command === 'history' || command === 'downloads') {
+          const message = command === 'history'
+            ? '시크릿 창에서는 방문 기록을 볼 수 없습니다.'
+            : '시크릿 창에서는 다운로드 목록을 볼 수 없습니다.'
+          void dialog.showMessageBox(target, { message, buttons: ['확인'] })
+          return
+        }
+      }
       target.webContents.focus()
       target.webContents.send(IPC.uiCommand, command)
     }
 
   const closeTab = (win: Win): void => {
-    const tabs = getTabs()
+    const tabs = tabsFor(win)
     const id = tabs?.activeTabId
     // Pinned tabs ignore Cmd+W (like Safari) so they aren't closed by habit; unpin them to close.
     if (tabs && id != null && tabs.isPinned(id)) return
@@ -57,7 +70,7 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
   }
 
   const savePage = async (win: Win): Promise<void> => {
-    const wc = activeContents()
+    const wc = activeContents(win)
     if (!wc) return
     const name = (wc.getTitle() || 'page').replace(/[/\\?%*:|"<>]/g, '-').slice(0, 100)
     const options = {
@@ -76,8 +89,8 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
     tabs.create(`view-source:${url}`, tabs.ids().indexOf(id) + 1)
   })
 
-  const openConsole = (): void => {
-    const wc = activeContents()
+  const openConsole = (_item: unknown, win?: BaseWindow): void => {
+    const wc = activeContents(win)
     if (!wc) return
     const show = (): void =>
       void wc.devToolsWebContents?.executeJavaScript("DevToolsAPI.showPanel('console')").catch(() => {})
@@ -87,7 +100,7 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
   }
 
   /** A shortcut with no menu entry of its own (an alternate key for a visible item). */
-  const hidden = (accelerator: string, click: () => void): MenuItemConstructorOptions => ({
+  const hidden = (accelerator: string, click: NonNullable<MenuItemConstructorOptions['click']>): MenuItemConstructorOptions => ({
     label: accelerator,
     accelerator,
     click,
@@ -97,7 +110,7 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
 
   const tabNumberKeys: MenuItemConstructorOptions[] = Array.from({ length: 9 }, (_, i) =>
     // Cmd+1..8 pick that tab; Cmd+9 is always the last tab.
-    hidden(`CmdOrCtrl+${i + 1}`, () => getTabs()?.activateAt(i === 8 ? -1 : i))
+    hidden(`CmdOrCtrl+${i + 1}`, (_i, win) => tabsFor(win)?.activateAt(i === 8 ? -1 : i))
   )
 
   const template: MenuItemConstructorOptions[] = [
@@ -105,16 +118,17 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
     {
       label: '파일',
       submenu: [
-        { label: '새 탭', accelerator: 'CmdOrCtrl+T', click: () => getTabs()?.create() ?? createWindow() },
-        { label: '닫은 탭 다시 열기', accelerator: 'CmdOrCtrl+Shift+T', click: () => getTabs()?.reopenClosed() },
+        { label: '새 탭', accelerator: 'CmdOrCtrl+T', click: (_i, win) => tabsFor(win)?.create() ?? createWindow() },
+        { label: '새 시크릿 창', accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow(true) },
+        { label: '닫은 탭 다시 열기', accelerator: 'CmdOrCtrl+Shift+T', click: (_i, win) => tabsFor(win)?.reopenClosed() },
         { label: '위치 열기...', accelerator: 'CmdOrCtrl+L', click: toUi('focus-address') },
         { type: 'separator' },
-        { label: '탭 닫기', accelerator: 'CmdOrCtrl+W', click: (_i, win) => closeTab(asBrowserWindow(win)) },
-        { label: '창 닫기', accelerator: 'CmdOrCtrl+Shift+W', click: (_i, win) => asBrowserWindow(win)?.close() },
+        { label: '탭 닫기', accelerator: 'CmdOrCtrl+W', click: (_i, win) => closeTab(targetWindow(win)) },
+        { label: '창 닫기', accelerator: 'CmdOrCtrl+Shift+W', click: (_i, win) => targetWindow(win)?.close() },
         { type: 'separator' },
-        { label: '페이지를 다른 이름으로 저장...', accelerator: 'CmdOrCtrl+S', click: (_i, win) => void savePage(asBrowserWindow(win)) },
+        { label: '페이지를 다른 이름으로 저장...', accelerator: 'CmdOrCtrl+S', click: (_i, win) => void savePage(targetWindow(win)) },
         { type: 'separator' },
-        { label: '인쇄...', accelerator: 'CmdOrCtrl+P', click: () => activeContents()?.print() }
+        { label: '인쇄...', accelerator: 'CmdOrCtrl+P', click: (_i, win) => activeContents(win)?.print() }
       ]
     },
     {
@@ -162,14 +176,14 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
           label: '개발자',
           submenu: [
             { label: '소스 보기', accelerator: 'Alt+CmdOrCtrl+U', click: viewSource },
-            { label: '개발자 도구', accelerator: 'Alt+CmdOrCtrl+I', click: () => activeContents()?.toggleDevTools() },
+            { label: '개발자 도구', accelerator: 'Alt+CmdOrCtrl+I', click: (_i, win) => activeContents(win)?.toggleDevTools() },
             { label: '자바스크립트 콘솔', accelerator: 'Alt+CmdOrCtrl+J', click: openConsole },
             { type: 'separator' },
             // For working on PPB itself: devtools for the tab strip / toolbar / sidebar.
             {
               label: '브라우저 UI 개발자 도구',
               accelerator: 'Alt+Shift+CmdOrCtrl+I',
-              click: (_i, win) => asBrowserWindow(win)?.webContents.toggleDevTools()
+              click: (_i, win) => targetWindow(win)?.webContents.toggleDevTools()
             }
           ]
         }
@@ -188,7 +202,7 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
     {
       label: '북마크',
       submenu: [
-        { label: '이 페이지를 북마크에 추가/제거', accelerator: 'CmdOrCtrl+D', click: onActive((_t, id) => toggleBookmark(id)) }
+        { label: '이 페이지를 북마크에 추가/제거', accelerator: 'CmdOrCtrl+D', click: onActive((tabs, id) => toggleBookmark(tabs, id)) }
       ]
     },
     {
@@ -199,10 +213,10 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
           click: onActive((t, id) => t.setPinned(id, !t.isPinned(id)))
         },
         { type: 'separator' },
-        { label: '다음 탭 선택', accelerator: 'Alt+CmdOrCtrl+Right', click: () => getTabs()?.activateRelative(1) },
-        { label: '이전 탭 선택', accelerator: 'Alt+CmdOrCtrl+Left', click: () => getTabs()?.activateRelative(-1) },
-        hidden('Ctrl+Tab', () => getTabs()?.activateRelative(1)),
-        hidden('Ctrl+Shift+Tab', () => getTabs()?.activateRelative(-1)),
+        { label: '다음 탭 선택', accelerator: 'Alt+CmdOrCtrl+Right', click: (_i, win) => tabsFor(win)?.activateRelative(1) },
+        { label: '이전 탭 선택', accelerator: 'Alt+CmdOrCtrl+Left', click: (_i, win) => tabsFor(win)?.activateRelative(-1) },
+        hidden('Ctrl+Tab', (_i, win) => tabsFor(win)?.activateRelative(1)),
+        hidden('Ctrl+Shift+Tab', (_i, win) => tabsFor(win)?.activateRelative(-1)),
         ...tabNumberKeys,
         { type: 'separator' },
         // Safari's "Show All Tabs" key; Chrome has no equivalent.

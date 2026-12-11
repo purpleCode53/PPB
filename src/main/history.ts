@@ -4,6 +4,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { HISTORY_IPC, type HistoryEntry, type HistoryOpenMode, type HistoryPage, type HistoryQuery } from '@shared/history'
 import { readJson } from './bookmarks'
+import { isIncognito } from './incognito'
 import { handle } from './security'
 import type { TabManager } from './tabs'
 
@@ -158,7 +159,7 @@ export class HistoryStore {
    * pages and non-web URLs are skipped. Sessions that aren't persisted (private windows) record nothing.
    */
   track(wc: WebContents): void {
-    if (this.tracked.has(wc) || !wc.session.isPersistent()) return
+    if (isIncognito(wc) || this.tracked.has(wc) || !wc.session.isPersistent()) return
     this.tracked.add(wc)
     let last: TabVisit | null = null
     /**
@@ -313,7 +314,7 @@ function broadcaster(): () => void {
     timer ??= setTimeout(() => {
       timer = null
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.isDestroyed()) win.webContents.send(HISTORY_IPC.changed)
+        if (!win.webContents.isDestroyed() && !isIncognito(win.webContents)) win.webContents.send(HISTORY_IPC.changed)
       }
     }, 300)
   }
@@ -331,19 +332,27 @@ export function getHistory(): HistoryStore {
 }
 
 /** History IPC for the UI page. `getTabs` gives the current window's tabs (for opening entries). */
-export function registerHistoryIpc(getTabs: () => TabManager | null): void {
+export function registerHistoryIpc(getTabs: (sender: WebContents) => TabManager | undefined): void {
   const history = getHistory()
-  handle(HISTORY_IPC.query, (_e, query: HistoryQuery) => history.query(query && typeof query === 'object' ? query : {}))
-  handle(HISTORY_IPC.open, (_e, url: string, mode: HistoryOpenMode) => {
-    const tabs = getTabs()
+  handle(HISTORY_IPC.query, (e, query: HistoryQuery) => {
+    if (isIncognito(e.sender)) return { entries: [], hasMore: false }
+    return history.query(query && typeof query === 'object' ? query : {})
+  })
+  handle(HISTORY_IPC.open, (e, url: string, mode: HistoryOpenMode) => {
+    if (isIncognito(e.sender)) return
+    const tabs = getTabs(e.sender)
     if (!tabs || typeof url !== 'string' || !isRecordable(url)) return
     const active = tabs.activeTabId
     if (mode === 'new-tab' || active == null) tabs.create(url, undefined, { activate: active == null })
     else tabs.navigate(active, url)
   })
-  handle(HISTORY_IPC.remove, (_e, ids: string[]) => {
-    if (Array.isArray(ids)) history.remove(ids)
+  handle(HISTORY_IPC.remove, (e, ids: string[]) => {
+    if (!isIncognito(e.sender) && Array.isArray(ids)) history.remove(ids)
   })
-  handle(HISTORY_IPC.removeRange, (_e, from: number, to: number) => history.removeRange(Number(from), Number(to)))
-  handle(HISTORY_IPC.clear, () => history.clear())
+  handle(HISTORY_IPC.removeRange, (e, from: number, to: number) => {
+    if (!isIncognito(e.sender)) history.removeRange(Number(from), Number(to))
+  })
+  handle(HISTORY_IPC.clear, (e) => {
+    if (!isIncognito(e.sender)) history.clear()
+  })
 }

@@ -1641,4 +1641,18 @@ body.resizing-sidebar * {
 .bookmark-menu .bookmark-rename {
   width: auto;
   margin: 2px 0;
+.incognito-badge {
+  flex: none;
+  border-radius: 999px;
+  background: #303041;
+  color: #f4f0ff;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+
+.toolbar.incognito {
+  background: #e2dff0;
+  border-bottom-color: #c9c3dd;
 }
