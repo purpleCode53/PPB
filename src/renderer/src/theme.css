@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light dark;
+
+  --bg-chrome: light-dark(#eef0f3, #222530);
+  --bg: light-dark(#ffffff, #181a21);
+  --bg-elev: light-dark(#ffffff, #252833);
+  --bg-subtle: light-dark(#f3f4f6, #2c303c);
+  --bg-hover: light-dark(#e7e9ed, #353a48);
+  --border: light-dark(#d7dbe2, #454b5c);
+  --text: light-dark(#1f2328, #f1f2f7);
+  --text-dim: light-dark(#525b6a, #bac1cf);
+  --accent: light-dark(#5141c9, #b7aaff);
+  --accent-fill: var(--custom-accent, var(--accent));
+  --accent-ink: contrast-color(var(--accent-fill));
+  --accent-fill-hover: color-mix(in srgb, var(--accent-fill) 88%, var(--accent-ink));
+  --accent-hover-ink: contrast-color(var(--accent-fill-hover));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --danger: light-dark(#a32b23, #ffafa8);
+  --danger-soft: light-dark(#fdecea, #40252b);
+  --danger-border: light-dark(#d9948f, #ab6562);
+  --warn: light-dark(#8c4600, #ffcc82);
+  --warn-soft: light-dark(#fff8e8, #382d20);
+  --warn-border: light-dark(#d7a655, #98723c);
+  --success: light-dark(#16774a, #75dda8);
+
+  --tabbar: var(--bg-chrome);
+  --active-tab: var(--bg-elev);
+  --toolbar: var(--bg-elev);
+  --sidebar: var(--bg-elev);
+
+  --private-toolbar: light-dark(#e2dff0, #3b3052);
+  --private-border: light-dark(#bfb4d6, #675583);
+  --private-badge: light-dark(#3e3157, #d7c8ff);
+  --private-badge-ink: light-dark(#faf5ff, #241a36);
+  --private-page: light-dark(#242631, #20192f);
+  --private-page-ink: #f4efff;
+  --private-page-muted: #d7cfe5;
+
+  --scrim: light-dark(rgb(16 24 40 / 40%), rgb(0 0 0 / 65%));
+  --image-scrim: rgb(17 24 39 / 65%);
+  --image-scrim-hover: rgb(17 24 39 / 85%);
+  --image-ink: #fff;
+  --image-border: rgb(255 255 255 / 40%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 1px 3px rgb(0 0 0 / 11%);
+  --shadow-tab: 0 -1px 3px rgb(0 0 0 / 9%);
+  --shadow-popover: 0 6px 24px rgb(0 0 0 / 25%);
+  --shadow-dialog: 0 12px 40px rgb(0 0 0 / 34%);
+}
+
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+/* Keep adjustable surfaces within the selected scheme so existing text and controls stay legible. */
+:root[data-theme='light'] {
+  --tabbar: oklch(from var(--custom-tabbar, var(--bg-chrome)) max(l, 0.92) min(c, 0.10) h);
+  --active-tab: oklch(from var(--custom-active-tab, var(--bg-elev)) max(l, 0.92) min(c, 0.10) h);
+  --toolbar: oklch(from var(--custom-toolbar, var(--bg-elev)) max(l, 0.92) min(c, 0.10) h);
+  --sidebar: oklch(from var(--custom-sidebar, var(--bg-elev)) max(l, 0.92) min(c, 0.10) h);
+  --accent: oklch(from var(--custom-accent, #5141c9) min(l, 0.47) min(c, 0.19) h);
+}
+
+:root[data-theme='dark'] {
+  --tabbar: oklch(from var(--custom-tabbar, var(--bg-chrome)) min(l, 0.34) min(c, 0.11) h);
+  --active-tab: oklch(from var(--custom-active-tab, var(--bg-elev)) min(l, 0.34) min(c, 0.11) h);
+  --toolbar: oklch(from var(--custom-toolbar, var(--bg-elev)) min(l, 0.34) min(c, 0.11) h);
+  --sidebar: oklch(from var(--custom-sidebar, var(--bg-elev)) min(l, 0.34) min(c, 0.11) h);
+  --accent: oklch(from var(--custom-accent, #b7aaff) max(l, 0.80) min(c, 0.18) h);
+}

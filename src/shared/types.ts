@@ -1,3 +1,4 @@
+import type { BaseTheme, ThemeColor, ThemeSettings } from './theme'
 import type { HistoryApi } from './history'
 import type { DownloadsApi } from './downloads'
 
@@ -111,6 +112,7 @@ export interface FindResult {
 
 /** Commands the app menu's shortcuts hand to the UI renderer. */
 export type UiCommand =
+  | 'theme'
   | 'focus-address'
   | 'find'
   | 'find-next'
@@ -288,6 +290,13 @@ export interface SavedCommand {
 }
 
 export interface BrowserApi {
+  theme: {
+    get(): Promise<ThemeSettings>
+    select(base: BaseTheme): Promise<void>
+    setColor(base: BaseTheme, key: ThemeColor, color: string): Promise<void>
+    reset(base: BaseTheme): Promise<void>
+    onChange(listener: (theme: ThemeSettings) => void): () => void
+  }
   tabs: {
     create(url?: string): Promise<number>
     close(id: number): Promise<void>

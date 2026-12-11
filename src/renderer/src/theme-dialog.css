@@ -1,0 +1,65 @@
+.theme-dialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+}
+
+.theme-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.theme-dialog header,
+.theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.theme-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.theme-row {
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+}
+
+.theme-note {
+  color: var(--text-dim);
+}
+
+.theme-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.theme-dialog button,
+.theme-dialog select {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  font: inherit;
+}
+
+.theme-dialog button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.theme-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.theme-dialog [role='alert'] {
+  color: var(--danger);
+}

@@ -1,5 +1,8 @@
 /// <reference lib="dom" />
-import type { WebContents } from 'electron'
+/// <reference types="vite/client" />
+import { nativeTheme, type WebContents } from 'electron'
+import type { BaseTheme } from '@shared/theme'
+import themeCss from '../../renderer/src/theme.css?raw'
 
 /**
  * The page side of translation. It runs in its own isolated world (like an extension's content
@@ -35,7 +38,7 @@ export interface PopupContent {
  * Self-contained: serialized with `toString()` and run in the page, so it must not use anything
  * from outside its own body.
  */
-function pageAgent(): void {
+function pageAgent(palette: string): void {
   const w = window as unknown as { __ppbTranslate?: unknown }
   if (w.__ppbTranslate) return
 
@@ -182,12 +185,12 @@ function pageAgent(): void {
       return d
     },
 
-    popup: makePopup()
+    ...makePopup()
   }
   w.__ppbTranslate = api
 
   /** The selection-translation popup: a closed shadow root next to the selection, text only. */
-  function makePopup(): (content: { state: string; title: string; text?: string; note?: string } | null) => void {
+  function makePopup() {
     let host: HTMLElement | null = null
     let parts: { title: HTMLElement; body: HTMLElement; note: HTMLElement; copy: HTMLButtonElement } | null = null
     let text = ''
@@ -209,27 +212,19 @@ function pageAgent(): void {
       host.style.cssText = 'all:initial;position:fixed;z-index:2147483647;left:0;top:0;'
       const root = host.attachShadow({ mode: 'closed' })
       const style = document.createElement('style')
-      style.textContent = `
+      style.textContent = `${palette}
         .box{box-sizing:border-box;width:min(380px,calc(100vw - 16px));font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-          color:#1f2328;background:#fff;border:1px solid #d0d7de;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);overflow:hidden}
-        .head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #eaeef2;font-weight:600;font-size:12px;color:#57606a}
+          color:var(--text);background:var(--bg-elev);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-popover);overflow:hidden}
+        .head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--bg-hover);font-weight:600;font-size:12px;color:var(--text-dim)}
         .head span{flex:1}
         .body{padding:10px 12px;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text;cursor:text}
-        .body.muted{color:#57606a}
-        .body.error{color:#cf222e}
+        .body.muted{color:var(--text-dim)}
+        .body.error{color:var(--danger)}
         .foot{display:flex;align-items:center;gap:8px;padding:6px 10px 8px}
-        .foot .note{flex:1;font-size:11px;color:#6e7781}
-        button{font:inherit;font-size:12px;border:1px solid #d0d7de;background:#f6f8fa;color:inherit;border-radius:6px;padding:3px 10px;cursor:pointer}
-        button:hover{background:#eaeef2}
-        button.x{border:none;background:none;font-size:15px;line-height:1;padding:2px 6px}
-        @media (prefers-color-scheme: dark){
-          .box{color:#e6edf3;background:#1c2128;border-color:#444c56}
-          .head{border-color:#373e47;color:#adbac7}
-          .body.muted,.foot .note{color:#909dab}
-          .body.error{color:#ff7b72}
-          button{background:#2d333b;border-color:#444c56}
-          button:hover{background:#373e47}
-        }`
+        .foot .note{flex:1;font-size:11px;color:var(--text-dim)}
+        button{font:inherit;font-size:12px;border:1px solid var(--border);background:var(--bg-subtle);color:inherit;border-radius:6px;padding:3px 10px;cursor:pointer}
+        button:hover{background:var(--bg-hover)}
+        button.x{border:none;background:none;font-size:15px;line-height:1;padding:2px 6px}`
       const box = document.createElement('div')
       box.className = 'box'
       box.setAttribute('role', 'dialog')
@@ -300,12 +295,13 @@ function pageAgent(): void {
       }
     }
 
-    return (content) => {
+    function popup(content: PopupContent | null, base: BaseTheme): void {
       if (!content) return close()
       if (!host || !host.isConnected) {
         close()
         create()
       }
+      setPopupTheme(base)
       const p = parts!
       p.title.textContent = content.title
       text = content.state === 'done' ? (content.text ?? '') : ''
@@ -314,10 +310,15 @@ function pageAgent(): void {
       p.note.textContent = content.note ?? ''
       p.copy.style.display = content.state === 'done' ? '' : 'none'
     }
+    function setPopupTheme(base: BaseTheme): void {
+      const box = parts?.body.parentElement
+      if (box) box.dataset.theme = base
+    }
+    return { popup, setPopupTheme }
   }
 }
 
-const AGENT_SOURCE = `(${pageAgent.toString()})();`
+const AGENT_SOURCE = `(${pageAgent.toString()})(${JSON.stringify(themeCss.replaceAll(':root', '.box'))});`
 
 /** Runs `call` (an expression on `api`) in the translation world, installing the agent first if needed. */
 async function run<T>(wc: WebContents, call: string): Promise<T> {
@@ -328,6 +329,14 @@ async function run<T>(wc: WebContents, call: string): Promise<T> {
 // Arguments go in as JSON, which is a valid JS expression: nothing page-supplied is ever spliced as code.
 const arg = (v: unknown): string => JSON.stringify(v)
 
+const popupPages = new Set<WebContents>()
+
+export function updateTranslationPopupTheme(base: BaseTheme): void {
+  for (const wc of popupPages) {
+    void run<void>(wc, `api.setPopupTheme(${arg(base)})`).catch(() => undefined)
+  }
+}
+
 export const page = {
   sample: (wc: WebContents, max: number) => run<PageSample>(wc, `api.sample(${arg(max)})`),
   collect: (wc: WebContents, maxChars: number) => run<CollectResult>(wc, `api.collect(${arg(maxChars)})`),
@@ -335,5 +344,18 @@ export const page = {
   restore: (wc: WebContents) => run<number>(wc, 'api.restore()'),
   observe: (wc: WebContents) => run<void>(wc, 'api.observe()'),
   takeDirty: (wc: WebContents) => run<boolean>(wc, 'api.takeDirty()'),
-  popup: (wc: WebContents, content: PopupContent | null) => run<void>(wc, `api.popup(${arg(content)})`)
+  popup: (wc: WebContents, content: PopupContent | null) => {
+    if (content && !popupPages.has(wc)) {
+      const forget = (): void => {
+        popupPages.delete(wc)
+        wc.off('did-navigate', forget)
+        wc.off('destroyed', forget)
+      }
+      popupPages.add(wc)
+      wc.once('did-navigate', forget)
+      wc.once('destroyed', forget)
+    }
+    const base = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    return run<void>(wc, `api.popup(${arg(content)}, ${arg(base)})`)
+  }
 }

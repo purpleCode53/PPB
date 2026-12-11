@@ -1,26 +1,13 @@
 import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { BrowserWindow, WebContentsView, type Session, type WebContents } from 'electron'
 import type { Bounds, LoadError, PageContext, TabInfo, TabThumbnail, TabsState } from '@shared/types'
 import { isIncognito } from './incognito'
 import { resolveInput } from './url'
 import { openExternalSafely } from './security'
 import { exitPageFullscreen, WindowFullscreen } from './fullscreen'
+import { INCOGNITO_TAB_URL, NEW_TAB_URL, isNewTabUrl } from './internalPages'
 
-/** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
-function newTabUrl(file: string): string {
-  return process.env.ELECTRON_RENDERER_URL
-    ? new URL(file, process.env.ELECTRON_RENDERER_URL).href
-    : pathToFileURL(join(__dirname, '../renderer', file)).href
-}
-
-const NEW_TAB_URL = newTabUrl('newtab.html')
-const INCOGNITO_TAB_URL = newTabUrl('incognito.html')
-
-function isNewTabUrl(url: string): boolean {
-  return url === NEW_TAB_URL || url === INCOGNITO_TAB_URL
-}
 /** How many closed tabs Cmd+Shift+T can bring back. */
 const MAX_CLOSED_TABS = 25
 /** Width of tab-overview thumbnails, in pixels (about 2× the card size, for Retina). */

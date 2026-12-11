@@ -1,6 +1,7 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { normalizeTheme, type ThemeSettings } from '@shared/theme'
 import type { AiAgentId } from '@shared/types'
 
 /**
@@ -16,6 +17,7 @@ export interface CliAgentSettings {
 }
 
 export interface Settings {
+  theme: ThemeSettings
   ai: {
     /** Agent the AI panel starts with. */
     defaultAgent: AiAgentId
@@ -33,6 +35,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
+  theme: normalizeTheme(null),
   ai: { defaultAgent: 'claude', claude: {}, codex: {} },
   automation: { exposeEndpoint: false }
 }
@@ -54,13 +57,22 @@ export function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
 }
 
-export function loadSettings(): Settings {
-  let file: Partial<Omit<Settings, 'ai'>> & { ai?: Partial<Settings['ai']> & LegacyAi } = {}
+type SettingsFile = Partial<Omit<Settings, 'ai'>> & { ai?: Partial<Settings['ai']> & LegacyAi }
+
+function readSettingsFile(): SettingsFile {
   try {
-    if (existsSync(settingsPath())) file = JSON.parse(readFileSync(settingsPath(), 'utf8'))
+    if (existsSync(settingsPath())) {
+      const file = JSON.parse(readFileSync(settingsPath(), 'utf8'))
+      if (file && typeof file === 'object' && !Array.isArray(file)) return file
+    }
   } catch (err) {
     console.warn(`[settings] ignoring unreadable ${settingsPath()}:`, err)
   }
+  return {}
+}
+
+export function loadSettings(): Settings {
+  const file = readSettingsFile()
   const fileAi = file.ai ?? {}
   const claude: CliAgentSettings = { path: fileAi.claudePath, model: fileAi.model, ...fileAi.claude }
   const codex: CliAgentSettings = { ...fileAi.codex }
@@ -74,10 +86,14 @@ export function loadSettings(): Settings {
   const ai: Settings['ai'] = { defaultAgent, claude, codex }
   const automation = { ...DEFAULTS.automation, ...file.automation }
   if (process.env.PPB_AUTOMATION_EXPOSE) automation.exposeEndpoint = process.env.PPB_AUTOMATION_EXPOSE === '1'
-  return { ...DEFAULTS, ...file, ai, automation }
+  return { ...DEFAULTS, ...file, ai, automation, theme: normalizeTheme(file.theme) }
 }
 
-export function saveSettings(settings: Settings): void {
-  mkdirSync(dirname(settingsPath()), { recursive: true })
-  writeFileSync(settingsPath(), JSON.stringify(settings, null, 2))
+export function saveTheme(theme: ThemeSettings): void {
+  const path = settingsPath()
+  mkdirSync(dirname(path), { recursive: true })
+  // Preserve other preferences as written, including values overridden by environment variables.
+  const temporary = `${path}.${process.pid}.tmp`
+  writeFileSync(temporary, JSON.stringify({ ...readSettingsFile(), theme }, null, 2), { mode: 0o600 })
+  renameSync(temporary, path)
 }

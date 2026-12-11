@@ -10,6 +10,7 @@ import {
   type TabsState,
   type UiCommand
 } from '@shared/types'
+import { THEME_IPC } from '@shared/theme'
 import { HISTORY_IPC } from '@shared/history'
 import { translateApi } from './translate'
 import { downloadsApi } from './downloads'
@@ -22,6 +23,13 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
 }
 
 const api: BrowserApi = {
+  theme: {
+    get: () => ipcRenderer.invoke(THEME_IPC.get),
+    select: (base) => ipcRenderer.invoke(THEME_IPC.select, base),
+    setColor: (base, key, color) => ipcRenderer.invoke(THEME_IPC.color, base, key, color),
+    reset: (base) => ipcRenderer.invoke(THEME_IPC.reset, base),
+    onChange: (listener) => listen(THEME_IPC.changed, listener)
+  },
   tabs: {
     create: (url) => ipcRenderer.invoke(IPC.tabsCreate, url),
     close: (id) => ipcRenderer.invoke(IPC.tabsClose, id),

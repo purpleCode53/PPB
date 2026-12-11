@@ -2,18 +2,16 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action https:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; form-action https:" />
     <title>새 탭</title>
+    <link rel="stylesheet" href="./src/theme.css" />
     <style>
-      :root {
-        color-scheme: light;
-      }
       html,
       body {
         margin: 0;
         height: 100%;
-        background: #ffffff;
-        color: #1f2328;
+        background: var(--bg);
+        color: var(--text);
         font: 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
       main {
@@ -28,23 +26,27 @@
         font-size: 40px;
         font-weight: 600;
         letter-spacing: 0.04em;
-        color: #6a5af9;
+        color: var(--accent);
       }
       input {
         width: min(560px, 80vw);
         height: 44px;
         padding: 0 20px;
-        border: 1px solid #e2e4e8;
+        border: 1px solid var(--border);
         border-radius: 22px;
-        background: #ffffff;
-        box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 2px 8px rgba(16, 24, 40, 0.06);
+        background: var(--bg);
+        box-shadow: var(--shadow);
         color: inherit;
         font: inherit;
         outline: none;
       }
+      input::placeholder {
+        color: var(--text-dim);
+        opacity: 1;
+      }
       input:focus {
-        border-color: #6a5af9;
-        box-shadow: 0 0 0 3px rgba(106, 90, 249, 0.14);
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
       }
     </style>
   </head>

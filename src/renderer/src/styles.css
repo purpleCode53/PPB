@@ -1,22 +1,3 @@
-:root {
-  /* Light theme: a soft gray tab strip, white surfaces, one violet accent. */
-  --bg-chrome: #eef0f3;
-  --bg: #ffffff;
-  --bg-elev: #ffffff;
-  --bg-subtle: #f3f4f6;
-  --bg-hover: #e7e9ed;
-  --border: #e2e4e8;
-  --text: #1f2328;
-  --text-dim: #6b7280;
-  --accent: #6a5af9;
-  --accent-soft: rgba(106, 90, 249, 0.14);
-  --danger: #c4362c;
-  --danger-soft: #fdecea;
-  --warn: #b25e09;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
-  color-scheme: light;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -30,6 +11,11 @@ body,
   background: var(--bg-chrome);
   color: var(--text);
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
 }
 
 button {
@@ -48,6 +34,7 @@ button {
 
 /* Tabs; the bar doubles as the window drag area (macOS traffic lights sit at the left). */
 .tabbar {
+  background: var(--tabbar);
   display: flex;
   align-items: flex-end;
   gap: 2px;
@@ -76,13 +63,13 @@ button {
 }
 
 .tab:hover {
-  background: rgba(16, 24, 40, 0.05);
+  background: var(--bg-hover);
 }
 
 .tab.active {
-  background: var(--bg-elev);
+  background: var(--active-tab);
   color: var(--text);
-  box-shadow: 0 -1px 3px rgba(16, 24, 40, 0.06);
+  box-shadow: var(--shadow-tab);
 }
 
 .tab-icon {
@@ -142,7 +129,7 @@ button {
   gap: 4px;
   height: 42px;
   padding: 0 8px;
-  background: var(--bg-elev);
+  background: var(--toolbar);
   border-bottom: 1px solid var(--border);
 }
 
@@ -202,7 +189,7 @@ button {
 .content {
   flex: 1;
   min-width: 0;
-  background: #fff;
+  background: var(--bg);
 }
 
 /* Load failure: the page view is hidden, so this fills the content area. */
@@ -253,13 +240,14 @@ button {
   height: 34px;
   padding: 0 18px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
   font-weight: 500;
 }
 
 .load-error-retry:hover {
-  filter: brightness(0.95);
+  background: var(--accent-fill-hover);
+  color: var(--accent-hover-ink);
 }
 
 .load-error-retry:focus-visible {
@@ -289,7 +277,7 @@ button {
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: rgba(16, 24, 40, 0.4);
+  background: var(--scrim);
 }
 
 .capture-dialog {
@@ -300,7 +288,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elev);
-  box-shadow: 0 20px 48px rgba(16, 24, 40, 0.18);
+  box-shadow: var(--shadow-dialog);
   overflow: hidden;
 }
 
@@ -365,13 +353,19 @@ button {
 }
 
 .capture-dialog footer > button.primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .capture-dialog button:hover:not(:disabled) {
   filter: brightness(0.95);
+}
+
+.capture-dialog footer > button.primary:hover {
+  background: var(--accent-fill-hover);
+  color: var(--accent-hover-ink);
+  filter: none;
 }
 
 .capture-dialog button:disabled {
@@ -391,7 +385,7 @@ button {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-elev);
+  background: var(--sidebar);
 }
 
 .sidebar header {
@@ -438,7 +432,7 @@ button {
 }
 
 .agent-dot.ok {
-  background: #4cc38a;
+  background: var(--success);
   opacity: 1;
 }
 
@@ -510,8 +504,8 @@ button {
 .msg.user {
   align-self: flex-end;
   max-width: 88%;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
 }
 
 .msg-page {
@@ -606,11 +600,11 @@ button {
 }
 
 .tool.done .tool-icon {
-  color: #4cc38a;
+  color: var(--success);
 }
 
 .tool.failed .tool-icon {
-  color: #f08080;
+  color: var(--danger);
 }
 
 .tool-label {
@@ -827,7 +821,7 @@ button {
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.14);
+  box-shadow: var(--shadow-popover);
 }
 
 .tab-picker-item {
@@ -888,8 +882,8 @@ button {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
   font-weight: 700;
 }
 
@@ -1300,8 +1294,13 @@ button {
 
 .password-bar button.primary {
   border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+
+.password-bar button.primary:hover {
+  background: var(--accent-fill-hover);
+  color: var(--accent-hover-ink);
 }
 
 /* Password manager dialog (편집 > 비밀번호 관리자). */
@@ -1313,7 +1312,7 @@ button {
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: rgba(16, 24, 40, 0.4);
+  background: var(--scrim);
 }
 
 .pw-dialog {
@@ -1323,7 +1322,7 @@ button {
   max-height: 100%;
   border-radius: 12px;
   background: var(--bg);
-  box-shadow: 0 12px 40px rgba(16, 24, 40, 0.25);
+  box-shadow: var(--shadow-dialog);
   overflow: hidden;
 }
 
@@ -1500,14 +1499,14 @@ button {
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.18);
+  box-shadow: var(--shadow-popover);
   user-select: none;
 }
 
 .bookmark-menu.drop-end {
   box-shadow:
     inset 0 -2px 0 var(--accent),
-    0 12px 32px rgba(16, 24, 40, 0.18);
+    var(--shadow-popover);
 }
 
 .bookmark-menu-item {
@@ -1568,8 +1567,8 @@ button {
 .incognito-badge {
   flex: none;
   border-radius: 999px;
-  background: #303041;
-  color: #f4f0ff;
+  background: var(--private-badge);
+  color: var(--private-badge-ink);
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
@@ -1577,6 +1576,6 @@ button {
 
 
 .toolbar.incognito {
-  background: #e2dff0;
-  border-bottom-color: #c9c3dd;
+  background: var(--private-toolbar);
+  border-bottom-color: var(--private-border);
 }
