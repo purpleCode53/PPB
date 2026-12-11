@@ -12,14 +12,17 @@ import { LoadErrorView } from './components/LoadErrorView'
 import { FindBar } from './components/FindBar'
 import { TabOverview } from './components/TabOverview'
 import { BookmarksBar } from './components/Bookmarks'
-import { SidebarResizer, useSidebarWidth } from './components/SidebarResizer'
+import { SidebarResizer } from './components/SidebarResizer'
+import { PanelDockControl, PanelDockPreview, usePanelDock } from './components/PanelDock'
 import { DownloadBar, DownloadsButton, DownloadsPanel, useDownloads } from './components/Downloads'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
   const regularWindow = state.incognito === false
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [sidebarWidth, setSidebarWidth, resetSidebarWidth] = useSidebarWidth()
+  const mainRef = useRef<HTMLDivElement>(null)
+  const dock = usePanelDock(mainRef)
+  const docking = regularWindow && sidebarOpen && dock.preview !== null
   const [preview, setPreview] = useState<Preview | null>(null)
   /** Captures waiting in the AI panel's input (sent with the next question). */
   const [aiAttachments, setAiAttachments] = useState<AiAttachment[]>([])
@@ -161,7 +164,7 @@ export function App(): React.JSX.Element {
       return { url }
     })
   }, [])
-  const hidePage = hidePageForUi || pageCover !== null
+  const hidePage = hidePageForUi || pageCover !== null || docking
 
   // The page itself is a native WebContentsView; keep it aligned with the empty content area.
   useLayoutEffect(() => {
@@ -173,11 +176,13 @@ export function App(): React.JSX.Element {
         return
       }
       const r = el.getBoundingClientRect()
+      const x = Math.round(r.left)
+      const y = Math.round(r.top)
       window.browser.layout.setContentBounds({
-        x: Math.round(r.x),
-        y: Math.round(r.y),
-        width: Math.round(r.width),
-        height: Math.round(r.height)
+        x,
+        y,
+        width: Math.round(r.right) - x,
+        height: Math.round(r.bottom) - y
       })
     }
     const observer = new ResizeObserver(report)
@@ -188,7 +193,7 @@ export function App(): React.JSX.Element {
       observer.disconnect()
       window.removeEventListener('resize', report)
     }
-  }, [hidePage])
+  }, [hidePage, dock.side])
 
   const closePreview = useCallback(() => {
     setPreview((current) => {
@@ -213,7 +218,10 @@ export function App(): React.JSX.Element {
         sidebarOpen={regularWindow && sidebarOpen}
         incognito={state.incognito}
         aiAvailable={regularWindow}
-        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onToggleSidebar={() => {
+          dock.setPreview(null)
+          setSidebarOpen((v) => !v)
+        }}
         onCaptured={setPreview}
         overviewOpen={overviewOpen}
         onToggleOverview={() => setOverviewOpen((open) => !open)}
@@ -233,7 +241,12 @@ export function App(): React.JSX.Element {
           }
         />
       )}
-      <div className="main" style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
+      <div
+        className="main"
+        ref={mainRef}
+        data-dock={regularWindow ? dock.side : undefined}
+        style={{ '--panel-size': `${dock.size}px` } as React.CSSProperties}
+      >
         <div className="content" ref={contentRef}>
           {pageCover?.url && !hidePageForUi && <img className="page-cover" src={pageCover.url} alt="" draggable={false} />}
           {loadError && active && (
@@ -247,8 +260,11 @@ export function App(): React.JSX.Element {
         {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
         {regularWindow && (
           <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
-            {sidebarOpen && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onReset={resetSidebarWidth} />}
+            {sidebarOpen && (
+              <SidebarResizer side={dock.side} size={dock.size} limits={dock.limits} onResize={dock.resize} onReset={dock.reset} />
+            )}
             <AiSidebar
+              dockControl={<PanelDockControl dock={dock} />}
               tab={active}
               tabs={state.tabs}
               attachments={aiAttachments}
@@ -259,6 +275,7 @@ export function App(): React.JSX.Element {
             />
           </div>
         )}
+        {docking && <PanelDockPreview side={dock.preview?.side ?? null} size={dock.previewSize} />}
         {overviewOpen && (
           <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
         )}

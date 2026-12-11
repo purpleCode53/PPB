@@ -267,80 +267,6 @@ button {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/*
- * The page view (native, drawn above HTML) is resized once per toggle: resizing it every frame
- * makes the page re-layout every frame, which stutters on real sites. Only the panel's own
- * contents animate, on the compositor.
- */
-.sidebar-slot {
-  position: relative;
-  flex: none;
-  width: 0;
-  overflow: hidden;
-  background: var(--bg-elev);
-}
-
-.sidebar-slot.open {
-  width: var(--sidebar-width, 380px);
-}
-
-/* Drag handle on the panel's left edge; wider than it looks so it is easy to grab. */
-.sidebar-resizer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 2;
-  width: 6px;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.sidebar-resizer::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 2px;
-  background: transparent;
-  transition: background 120ms;
-}
-
-.sidebar-resizer:hover::after,
-.sidebar-resizer.dragging::after,
-.sidebar-resizer:focus-visible::after {
-  background: var(--accent);
-}
-
-.sidebar-resizer:focus-visible {
-  outline: none;
-}
-
-/* While dragging, keep the resize cursor and don't select text anywhere. */
-body.resizing-sidebar,
-body.resizing-sidebar * {
-  cursor: col-resize !important;
-  user-select: none !important;
-}
-
-.sidebar-slot.open > .sidebar {
-  animation: sidebar-in 160ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-@keyframes sidebar-in {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-slot.open > .sidebar {
-    animation: none;
-  }
-}
-
 .capture-status {
   max-width: 420px;
   overflow: hidden;
@@ -464,10 +390,7 @@ body.resizing-sidebar * {
 .sidebar {
   display: flex;
   flex-direction: column;
-  /* Same width as .sidebar-slot.open so the chat doesn't reflow while animating. */
-  width: var(--sidebar-width, 380px);
   height: 100%;
-  border-left: 1px solid var(--border);
   background: var(--bg-elev);
 }
 
