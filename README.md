@@ -96,7 +96,7 @@ CLI 경로와 모델은 아래 설정 파일에서 바꿀 수 있다.
 
 ## 최근 릴리즈
 
-### [v0.2.3](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3)
+### [v0.2.3](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3) (2026-12-11 KST)
 
 - 북마크를 끌어 순서를 바꾸고, 우클릭 메뉴에서 폴더를 만들거나 북마크를 폴더로 옮길 수 있다. [#27](https://github.com/purpleCode53/PPB/pull/27)
 - 방문 기록을 날짜별로 보거나 검색하고 삭제할 수 있다(Cmd+Y). [#26](https://github.com/purpleCode53/PPB/pull/26)
