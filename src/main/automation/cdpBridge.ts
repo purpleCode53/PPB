@@ -36,6 +36,7 @@ const AGENT_CLIENTS = new Set<string>(['claude', 'codex'])
 const CLIENT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
 export class CdpBridge {
+  private stopped = false
   private server: WebSocketServer | null = null
   /** `ws://127.0.0.1:<port>/devtools/browser/<secret>`; each client connects at `<base>/<client>`. */
   private base: Promise<string> | null = null
@@ -60,12 +61,15 @@ export class CdpBridge {
 
   /** Starts listening (once) and returns the ws:// endpoint `client` should hand to its CDP library. */
   async start(client: BridgeClient): Promise<string> {
+    if (this.stopped) throw new Error('Automation bridge is closed')
     if (!CLIENT_NAME.test(client)) throw new Error(`Invalid automation client name: ${client}`)
     this.base ??= this.listen().catch((err: Error) => {
       this.base = null
       throw err
     })
-    return `${await this.base}/${client}`
+    const base = await this.base
+    if (this.stopped) throw new Error('Automation bridge is closed')
+    return `${base}/${client}`
   }
 
   /**
@@ -109,9 +113,11 @@ export class CdpBridge {
       verifyClient: (info: { req: IncomingMessage }) =>
         this.clientOf(info.req.url, basePath) !== null || this.gateClientOf(info.req.url, basePath) !== null
     })
+    this.server = server
     await new Promise<void>((resolve, reject) => {
       server.once('listening', resolve)
       server.once('error', reject)
+      server.once('close', () => reject(new Error('Automation bridge is closed')))
     })
     server.on('connection', (ws, req) => {
       const gateClient = this.gateClientOf(req.url, basePath)
@@ -126,7 +132,7 @@ export class CdpBridge {
       }
       this.accept(ws, name)
     })
-    this.server = server
+    if (this.stopped) throw new Error('Automation bridge is closed')
     const { port } = server.address() as AddressInfo
     return `ws://127.0.0.1:${port}${basePath}`
   }
@@ -192,10 +198,12 @@ export class CdpBridge {
   }
 
   stop(): void {
+    this.stopped = true
     this.client?.conn.close()
     this.client = null
     this.busy.clear()
     this.revoked.clear()
+    for (const ws of this.server?.clients ?? []) ws.terminate()
     this.server?.close()
     this.server = null
     this.base = null

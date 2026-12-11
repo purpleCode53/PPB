@@ -72,7 +72,12 @@ export class Automation {
   }
 
   stop(): void {
+    this.safety.cancel('브라우저 창이 닫혔습니다.')
     this.bridge.stop()
-    rmSync(endpointFile(), { force: true })
+    try {
+      rmSync(endpointFile(), { force: true })
+    } catch (error) {
+      console.warn('[automation] could not remove the endpoint file:', error)
+    }
   }
 }

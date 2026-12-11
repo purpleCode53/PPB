@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, Menu, nativeTheme, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import {
   IPC,
   MAX_ASK_TABS,
@@ -20,14 +20,15 @@ import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { registerPasswordIpc, setPasswordAutofillBlocked } from './passwords'
 import { registerCommandsIpc } from './commands'
-import { registerDownloads } from './downloads'
+import { flushDownloads, registerDownloads } from './downloads'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installPermissionHandlers, installSecurityGuards, on, setTabResolver } from './security'
 import { clearIncognitoSession, createIncognitoSession, isIncognito } from './incognito'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
-import { getHistory, registerHistoryIpc } from './history'
+import { flushHistory, getHistory, registerHistoryIpc } from './history'
 import { attachImage, clearAttachments, discardAttachment, imageNote, takeAttachments } from './ai/attachments'
 import { PageTranslator, registerTranslateIpc } from './translate'
+import { exitMacAfterCleanup } from './shutdown'
 
 loadDevEnv()
 installSecurityGuards()
@@ -41,11 +42,14 @@ let ai: AiProvider | null = null
 let cancelGather: (() => void) | null = null
 let bookmarks: BookmarkStore | null = null
 let translator: PageTranslator | null = null
+let exiting = false
+const privateCleanups = new Set<Promise<void>>()
 
 /** Pinned tabs' URLs, restored when the app starts. */
 const pinnedTabsPath = (): string => join(app.getPath('userData'), 'pinned-tabs.json')
 
 function createWindow(privateWindow = false): void {
+  if (exiting) return
   if (!privateWindow && regularWindow) return regularWindow.focus()
   const isolated = privateWindow ? createIncognitoSession() : undefined
   const clearPermissions = isolated && installPermissionHandlers(isolated)
@@ -102,7 +106,9 @@ function createWindow(privateWindow = false): void {
     translator = new PageTranslator(tabs, win)
     automation = new Automation(tabs, () => (win.isDestroyed() ? null : win.webContents))
     if (loadSettings().automation.exposeEndpoint) {
-      void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
+      void automation.publish()
+        .then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
+        .catch((err) => { if (!win.isDestroyed()) console.warn('[automation] could not publish endpoint:', err) })
     }
   }
 
@@ -122,9 +128,13 @@ function createWindow(privateWindow = false): void {
     tabs.dispose()
     if (isolated) {
       clearPermissions?.()
-      void clearIncognitoSession(isolated).catch((err) => {
+      const cleanup = clearIncognitoSession(isolated).catch((err) => {
         console.warn('[incognito] session cleanup failed:', err)
       })
+      // The partition is memory-only. Wait briefly on quit to let its network
+      // cleanup finish, but there is no persistent site data to flush.
+      privateCleanups.add(cleanup)
+      void cleanup.then(() => privateCleanups.delete(cleanup))
       return
     }
     regularWindow = null
@@ -522,9 +532,23 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('will-quit', () => {
-  ai?.dispose()
-  automation?.stop()
+app.on('will-quit', (event) => {
+  if (exiting) {
+    event.preventDefault()
+    return
+  }
+  if (event.defaultPrevented) return
+  const historySaved = flushHistory()
+  const downloadsSaved = flushDownloads()
+  // A write failure is logged by its store. Leave that run on Electron's
+  // normal exit path instead of arming a forced exit with unsaved PPB data.
+  if (process.platform !== 'darwin' || !historySaved || !downloadsSaved) return
+  event.preventDefault()
+  exiting = true
+  // Chromium normally writes cookies and DOM storage during its own teardown,
+  // which the watchdog may cut short. Ask for those writes now.
+  session.defaultSession.flushStorageData()
+  void exitMacAfterCleanup([...privateCleanups, session.defaultSession.cookies.flushStore()])
 })
 
 app.on('window-all-closed', () => {

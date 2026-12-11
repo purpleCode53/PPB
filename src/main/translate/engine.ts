@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawnCli } from '../cliProcesses'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -148,7 +148,7 @@ export async function callAgent(agent: AiAgentId, prompt: string, signal: AbortS
 
   return new Promise<string>((resolve, reject) => {
     if (signal.aborted) return reject(new TranslateError('취소했습니다.'))
-    const proc = spawn(bin, args, { cwd: workDir(), env: cliEnv(bin), stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawnCli(bin, args, { cwd: workDir(), env: cliEnv(bin) })
     let stdout = ''
     let stderr = ''
     let settled = false

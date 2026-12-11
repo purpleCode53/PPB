@@ -1,4 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawnCli } from '../cliProcesses'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
@@ -174,7 +175,7 @@ export class CodexCliProvider implements AiProvider {
     const args = [...config.flatMap((c) => ['-c', c]), 'app-server']
 
     mkdirSync(this.options.workDir, { recursive: true })
-    const proc = spawn(bin, args, { cwd: this.options.workDir, env: cliEnv(bin), stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawnCli(bin, args, { cwd: this.options.workDir, env: cliEnv(bin) })
     this.proc = proc
     this.stderrTail = ''
 

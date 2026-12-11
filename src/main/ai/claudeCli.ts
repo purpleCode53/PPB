@@ -1,4 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawnCli } from '../cliProcesses'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import {
@@ -149,7 +150,7 @@ export class ClaudeCliProvider implements AiProvider {
     if (this.options.model) args.push('--model', this.options.model)
 
     mkdirSync(this.options.workDir, { recursive: true })
-    const proc = spawn(bin, args, { cwd: this.options.workDir, env: cliEnv(bin), stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawnCli(bin, args, { cwd: this.options.workDir, env: cliEnv(bin) })
     this.proc = proc
     this.stderrTail = ''
     this.forgetUsage()

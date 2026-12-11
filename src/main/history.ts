@@ -264,7 +264,7 @@ export class HistoryStore {
   }
 
   /** Writes pending changes now (also on quit). */
-  flush(): void {
+  flush(): boolean {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = null
     try {
@@ -273,8 +273,10 @@ export class HistoryStore {
       const tmp = `${this.path}.tmp`
       writeFileSync(tmp, JSON.stringify(this.items))
       renameSync(tmp, this.path)
+      return true
     } catch (err) {
       console.warn(`[history] could not save ${this.path}:`, err)
+      return false
     }
   }
 }
@@ -326,9 +328,12 @@ let store: HistoryStore | null = null
 export function getHistory(): HistoryStore {
   if (!store) {
     store = new HistoryStore(broadcaster())
-    app.on('will-quit', () => store?.flush())
   }
   return store
+}
+
+export function flushHistory(): boolean {
+  return store?.flush() ?? true
 }
 
 /** History IPC for the UI page. `getTabs` gives the current window's tabs (for opening entries). */
