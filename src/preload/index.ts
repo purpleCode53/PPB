@@ -10,6 +10,7 @@ import {
   type TabsState,
   type UiCommand
 } from '@shared/types'
+import { HISTORY_IPC } from '@shared/history'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -70,6 +71,14 @@ const api: BrowserApi = {
     start: (text, forward, newSearch) => ipcRenderer.send(IPC.findStart, text, forward, newSearch),
     stop: (focusPage) => ipcRenderer.send(IPC.findStop, focusPage),
     onResult: (listener) => listen<FindResult>(IPC.findResult, listener)
+  },
+  history: {
+    query: (query) => ipcRenderer.invoke(HISTORY_IPC.query, query),
+    open: (url, mode) => ipcRenderer.invoke(HISTORY_IPC.open, url, mode),
+    remove: (ids) => ipcRenderer.invoke(HISTORY_IPC.remove, ids),
+    removeRange: (from, to) => ipcRenderer.invoke(HISTORY_IPC.removeRange, from, to),
+    clear: () => ipcRenderer.invoke(HISTORY_IPC.clear),
+    onChange: (listener) => listen<void>(HISTORY_IPC.changed, () => listener())
   },
   onCommand: (listener) => listen<UiCommand>(IPC.uiCommand, listener),
   passwords: {

@@ -68,10 +68,13 @@ const SPRING_OPEN_MS = 600
  */
 export function BookmarksBar({
   activeTabId,
-  onCoverPage
+  onCoverPage,
+  dialogOpen = false
 }: {
   activeTabId: number | null
   onCoverPage: (covered: boolean) => Promise<void>
+  /** A dialog (방문 기록, 비밀번호 관리자) opened over the window: the folder menu closes under it. */
+  dialogOpen?: boolean
 }): React.JSX.Element | null {
   const nodes = useBookmarks()
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -137,6 +140,9 @@ export function BookmarksBar({
   }, [openFolder, renaming, closeFolder])
 
   useEffect(closeFolder, [activeTabId, closeFolder])
+  useEffect(() => {
+    if (dialogOpen) closeFolder()
+  }, [dialogOpen, closeFolder])
   // The open folder was deleted (here or in another window).
   useEffect(() => {
     if (openFolder && !nodes.some((n) => n.id === openFolder.id)) closeFolder()

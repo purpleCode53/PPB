@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { PasswordOffer } from '@shared/types'
 import { PasswordBar } from './components/PasswordBar'
 import { PasswordManager } from './components/PasswordManager'
+import { HistoryView } from './components/HistoryView'
 import type { AiAttachment, CapturePreview as Preview, TabsState } from '@shared/types'
 import { TabBar } from './components/TabBar'
 import { Toolbar } from './components/Toolbar'
@@ -27,6 +28,8 @@ export function App(): React.JSX.Element {
   const [findStep, setFindStep] = useState({ token: 0, forward: true })
   const [overviewOpen, setOverviewOpen] = useState(false)
   const [passwordsOpen, setPasswordsOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyFocus, setHistoryFocus] = useState(0)
   /** The AI agent answering right now (it may be driving the tabs), for the toolbar's 멈추기. */
   const [aiBusy, setAiBusy] = useState<string | null>(null)
   const [takeOverToken, setTakeOverToken] = useState(0)
@@ -67,7 +70,16 @@ export function App(): React.JSX.Element {
     () =>
       window.browser.onCommand((command) => {
         if (command === 'tab-overview') return setOverviewOpen((open) => !open)
-        if (command === 'passwords') return setPasswordsOpen(true)
+        // One dialog at a time: opening one closes the other, so Esc never closes the hidden one.
+        if (command === 'passwords') {
+          setHistoryOpen(false)
+          return setPasswordsOpen(true)
+        }
+        if (command === 'history') {
+          setPasswordsOpen(false)
+          setHistoryOpen(true)
+          return setHistoryFocus((n) => n + 1)
+        }
         if (command !== 'find' && command !== 'find-next' && command !== 'find-previous') return
         // Opening the bar already searches for the last query, so only step when it was open.
         if (command !== 'find' && findOpenRef.current) {
@@ -92,7 +104,7 @@ export function App(): React.JSX.Element {
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const loadError = active?.loadError ?? null
   // The native page view is drawn above all HTML; shrink it away while HTML must show there.
-  const hidePageForUi = previewOpen || overviewOpen || passwordsOpen || loadError !== null
+  const hidePageForUi = previewOpen || overviewOpen || passwordsOpen || historyOpen || loadError !== null
   const hidePageForUiRef = useRef(hidePageForUi)
   hidePageForUiRef.current = hidePageForUi
   /**
@@ -186,7 +198,7 @@ export function App(): React.JSX.Element {
         aiBusy={aiBusy}
         onTakeOver={takeOver}
       />
-      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} />
+      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} dialogOpen={historyOpen || passwordsOpen} />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       {state.activeId !== null && offers[state.activeId] && (
         <PasswordBar
@@ -228,6 +240,7 @@ export function App(): React.JSX.Element {
       {preview && (
         <CapturePreview key={preview.id} preview={preview} onClose={closePreview} onAskAi={askAiAboutCapture} />
       )}
+      {historyOpen && <HistoryView focusToken={historyFocus} onClose={() => setHistoryOpen(false)} />}
       {passwordsOpen && <PasswordManager onClose={() => setPasswordsOpen(false)} />}
     </div>
   )
