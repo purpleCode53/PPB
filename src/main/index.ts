@@ -4,6 +4,7 @@ import {
   IPC,
   MAX_ASK_TABS,
   isBookmarkFolder,
+  type AiStreamEvent,
   type AskOptions,
   type BookmarkMenuAction,
   type Bounds,
@@ -194,8 +195,11 @@ function registerIpc(): void {
   on(IPC.layoutSetBounds, (e, bounds: Bounds) => tabsFor(e.sender)?.setBounds(bounds))
   handle(IPC.aiPageContext, (e) => tabsFor(e.sender)?.getActivePageContext() ?? null)
   handle(IPC.aiAgents, (e) => isIncognito(e.sender) ? [] : listAgents())
-  handle(IPC.aiAsk, async (e, question: string, options: AskOptions = {}) => {
+  handle(IPC.aiAsk, async (e, requestId: number, question: string, options: AskOptions = {}) => {
     if (isIncognito(e.sender)) throw new Error('시크릿 창에서는 AI를 사용할 수 없습니다.')
+    const emit = (event: AiStreamEvent): void => {
+      if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
+    }
     const tabs = tabsFor(e.sender)
     ai ??= createAiProvider({
       mcp: async (agent) => {
@@ -226,7 +230,10 @@ function registerIpc(): void {
     ]).finally(() => {
       cancelGather = null
     })
-    if (gathered === 'cancelled') return { stopped: true }
+    if (gathered === 'cancelled') {
+      emit({ type: 'complete', requestId, result: { stopped: true } })
+      return
+    }
     const pages = gathered.filter((p): p is PageContext => !!p)
     // The selection belongs to the tab the user is looking at; leftovers in other tabs would confuse.
     for (const p of pages) if (p.tabId !== activeId) delete p.selection
@@ -234,16 +241,19 @@ function registerIpc(): void {
     // names; any other site waits for the user (src/main/safety).
     const agentId = options.agent ?? loadSettings().ai.defaultAgent
     automation?.safety.setScope(agentId, tabs?.getState().tabs.map((t) => t.url) ?? [], question)
-    return ai.ask({
-      question: images.length ? `${imageNote(images.length)}\n\n${question}` : question,
-      agent: options.agent,
-      pages,
-      activeTabId: activeId,
-      images,
-      onEvent: (event) => {
-        if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
-      }
-    })
+    try {
+      const result = await ai.ask({
+        question: images.length ? `${imageNote(images.length)}\n\n${question}` : question,
+        agent: options.agent,
+        pages,
+        activeTabId: activeId,
+        images,
+        onEvent: emit
+      })
+      emit({ type: 'complete', requestId, result })
+    } catch (error) {
+      emit({ type: 'complete', requestId, error: error instanceof Error ? error.message : String(error) })
+    }
   })
   handle(IPC.aiStop, (e) => {
     if (isIncognito(e.sender)) return

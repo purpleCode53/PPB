@@ -247,6 +247,11 @@ export interface AskResult {
   stopped: boolean
 }
 
+/** Completion shares the stream's IPC channel so it follows every answer event. */
+export type AiStreamEvent = AiEvent | (
+  { type: 'complete'; requestId: number } & ({ result: AskResult } | { error: string })
+)
+
 /** What kind of hard-to-undo action an agent was about to take (see src/main/safety). */
 export type RiskKind =
   | 'payment'

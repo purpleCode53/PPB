@@ -394,6 +394,17 @@ try {
   assert.equal(lines(claudeLog).filter((e) => e.start).at(-1).model, 'haiku')
   pass('model choice persists across restarts')
 
+  // Immediate replies put the text event and turn completion back to back.
+  const quickModels = ['sonnet', '', 'opus', 'haiku']
+  for (let i = 0; i < 24; i++) {
+    const model = quickModels[i % quickModels.length]
+    await picker().selectOption(model)
+    await until(() => (settings().ai.claude.model ?? '') === model, `quick turn ${i + 1} model saved`)
+    await ask(`Quick question ${i + 1}`)
+    await answered(`claude[${model || 'claude-default'}] turn ${i + 2}`)
+  }
+  pass('24 immediate replies survive model changes without dropping any text')
+
   // 11) Four docks, light and dark.
   for (const theme of ['light', 'dark']) {
     await ui.evaluate((t) => window.browser.theme.select(t), theme)
