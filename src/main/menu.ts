@@ -1,6 +1,8 @@
 import { BaseWindow, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
 import { IPC, type UiCommand } from '@shared/types'
+import { LANGUAGES } from '@shared/i18n'
 import { isIncognito } from './incognito'
+import { getLanguage, isLanguageLocked, setLanguage, t } from './i18n'
 import type { TabManager } from './tabs'
 
 interface MenuDeps {
@@ -48,10 +50,8 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
       if (isIncognito(target.webContents)) {
         if (command === 'passwords') return
         if (command === 'history' || command === 'downloads') {
-          const message = command === 'history'
-            ? '시크릿 창에서는 방문 기록을 볼 수 없습니다.'
-            : '시크릿 창에서는 다운로드 목록을 볼 수 없습니다.'
-          void dialog.showMessageBox(target, { message, buttons: ['확인'] })
+          const message = command === 'history' ? t('menu.incognitoNoHistory') : t('menu.incognitoNoDownloads')
+          void dialog.showMessageBox(target, { message, buttons: [t('common.ok')] })
           return
         }
       }
@@ -75,7 +75,7 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
     const name = (wc.getTitle() || 'page').replace(/[/\\?%*:|"<>]/g, '-').slice(0, 100)
     const options = {
       defaultPath: `${name}.html`,
-      filters: [{ name: '웹페이지, 전체', extensions: ['html'] }]
+      filters: [{ name: t('menu.webPageComplete'), extensions: ['html'] }]
     }
     const { canceled, filePath } = win
       ? await dialog.showSaveDialog(win, options)
@@ -116,74 +116,90 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
   const template: MenuItemConstructorOptions[] = [
     ...(isMac ? [{ role: 'appMenu' as const }] : []),
     {
-      label: '파일',
+      label: t('menu.file'),
       submenu: [
-        { label: '새 탭', accelerator: 'CmdOrCtrl+T', click: (_i, win) => tabsFor(win)?.create() ?? createWindow() },
-        { label: '새 시크릿 창', accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow(true) },
-        { label: '닫은 탭 다시 열기', accelerator: 'CmdOrCtrl+Shift+T', click: (_i, win) => tabsFor(win)?.reopenClosed() },
-        { label: '위치 열기...', accelerator: 'CmdOrCtrl+L', click: toUi('focus-address') },
+        { label: t('menu.newTab'), accelerator: 'CmdOrCtrl+T', click: (_i, win) => tabsFor(win)?.create() ?? createWindow() },
+        { label: t('menu.newIncognitoWindow'), accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow(true) },
+        { label: t('menu.reopenClosedTab'), accelerator: 'CmdOrCtrl+Shift+T', click: (_i, win) => tabsFor(win)?.reopenClosed() },
+        { label: t('menu.openLocation'), accelerator: 'CmdOrCtrl+L', click: toUi('focus-address') },
         { type: 'separator' },
-        { label: '탭 닫기', accelerator: 'CmdOrCtrl+W', click: (_i, win) => closeTab(targetWindow(win)) },
-        { label: '창 닫기', accelerator: 'CmdOrCtrl+Shift+W', click: (_i, win) => targetWindow(win)?.close() },
+        { label: t('menu.closeTab'), accelerator: 'CmdOrCtrl+W', click: (_i, win) => closeTab(targetWindow(win)) },
+        { label: t('menu.closeWindow'), accelerator: 'CmdOrCtrl+Shift+W', click: (_i, win) => targetWindow(win)?.close() },
         { type: 'separator' },
-        { label: '페이지를 다른 이름으로 저장...', accelerator: 'CmdOrCtrl+S', click: (_i, win) => void savePage(targetWindow(win)) },
+        { label: t('menu.savePageAs'), accelerator: 'CmdOrCtrl+S', click: (_i, win) => void savePage(targetWindow(win)) },
         { type: 'separator' },
-        { label: '인쇄...', accelerator: 'CmdOrCtrl+P', click: (_i, win) => activeContents(win)?.print() }
+        { label: t('menu.print'), accelerator: 'CmdOrCtrl+P', click: (_i, win) => activeContents(win)?.print() }
       ]
     },
     {
-      label: '편집',
+      label: t('menu.edit'),
       submenu: [
-        { role: 'undo', label: '실행 취소' },
-        { role: 'redo', label: '실행 복귀' },
+        { role: 'undo', label: t('menu.undo') },
+        { role: 'redo', label: t('menu.redo') },
         { type: 'separator' },
-        { role: 'cut', label: '잘라내기' },
-        { role: 'copy', label: '복사' },
-        { role: 'paste', label: '붙여넣기' },
-        { role: 'pasteAndMatchStyle', label: '붙여넣고 스타일 일치시키기' },
-        { role: 'delete', label: '삭제' },
-        { role: 'selectAll', label: '모두 선택' },
+        { role: 'cut', label: t('menu.cut') },
+        { role: 'copy', label: t('menu.copy') },
+        { role: 'paste', label: t('menu.paste') },
+        { role: 'pasteAndMatchStyle', label: t('menu.pasteAndMatchStyle') },
+        { role: 'delete', label: t('menu.delete') },
+        { role: 'selectAll', label: t('menu.selectAll') },
         { type: 'separator' },
-        { label: '찾기...', accelerator: 'CmdOrCtrl+F', click: toUi('find') },
-        { label: '다음 찾기', accelerator: 'CmdOrCtrl+G', click: toUi('find-next') },
-        { label: '이전 찾기', accelerator: 'CmdOrCtrl+Shift+G', click: toUi('find-previous') },
+        { label: t('menu.find'), accelerator: 'CmdOrCtrl+F', click: toUi('find') },
+        { label: t('menu.findNext'), accelerator: 'CmdOrCtrl+G', click: toUi('find-next') },
+        { label: t('menu.findPrevious'), accelerator: 'CmdOrCtrl+Shift+G', click: toUi('find-previous') },
         { type: 'separator' },
-        { label: '비밀번호 관리자...', click: toUi('passwords') }
+        { label: t('menu.passwordManager'), click: toUi('passwords') }
       ]
     },
     {
-      label: '보기',
+      label: t('menu.view'),
       submenu: [
-        { label: '새로고침', accelerator: 'CmdOrCtrl+R', click: onActive((t, id) => t.reload(id)) },
+        { label: t('menu.reload'), accelerator: 'CmdOrCtrl+R', click: onActive((t, id) => t.reload(id)) },
         {
-          label: '강력 새로고침',
+          label: t('menu.hardReload'),
           accelerator: 'CmdOrCtrl+Shift+R',
           click: onActive((t, id) => t.hardReload(id))
         },
         hidden('F5', onActive((t, id) => t.reload(id))),
         { type: 'separator' },
-        { label: '실제 크기', accelerator: 'CmdOrCtrl+0', click: onActive((t, id) => t.zoom(id, 0)) },
-        { label: '확대', accelerator: 'CmdOrCtrl+Plus', click: onActive((t, id) => t.zoom(id, 1)) },
+        { label: t('menu.actualSize'), accelerator: 'CmdOrCtrl+0', click: onActive((t, id) => t.zoom(id, 0)) },
+        { label: t('menu.zoomIn'), accelerator: 'CmdOrCtrl+Plus', click: onActive((t, id) => t.zoom(id, 1)) },
         // Cmd+= is the unshifted key for "+".
         hidden('CmdOrCtrl+=', onActive((t, id) => t.zoom(id, 1))),
-        { label: '축소', accelerator: 'CmdOrCtrl+-', click: onActive((t, id) => t.zoom(id, -1)) },
+        { label: t('menu.zoomOut'), accelerator: 'CmdOrCtrl+-', click: onActive((t, id) => t.zoom(id, -1)) },
         { type: 'separator' },
-        { label: '테마…', click: toUi('theme') },
-        { label: 'AI 모델…', click: toUi('ai-models') },
-        { label: '다운로드 보기', accelerator: 'CmdOrCtrl+Shift+J', click: toUi('downloads') },
+        { label: t('menu.theme'), click: toUi('theme') },
+        { label: t('menu.aiModels'), click: toUi('ai-models') },
+        {
+          label: t('menu.language'),
+          submenu: [
+            ...LANGUAGES.map(({ code, name }) => ({
+              label: name,
+              type: 'radio' as const,
+              checked: code === getLanguage(),
+              enabled: !isLanguageLocked(),
+              click: () => setLanguage(code)
+            })),
+            // The same notice as a model pinned by PPB_CLAUDE_MODEL / PPB_CODEX_MODEL.
+            ...(isLanguageLocked()
+              ? [{ type: 'separator' as const }, { label: t('menu.languageLocked'), enabled: false }]
+              : [])
+          ]
+        },
+        { label: t('menu.showDownloads'), accelerator: 'CmdOrCtrl+Shift+J', click: toUi('downloads') },
         { type: 'separator' },
-        { role: 'togglefullscreen', label: '전체 화면 전환' },
+        { role: 'togglefullscreen', label: t('menu.toggleFullScreen') },
         { type: 'separator' },
         {
-          label: '개발자',
+          label: t('menu.developer'),
           submenu: [
-            { label: '소스 보기', accelerator: 'Alt+CmdOrCtrl+U', click: viewSource },
-            { label: '개발자 도구', accelerator: 'Alt+CmdOrCtrl+I', click: (_i, win) => activeContents(win)?.toggleDevTools() },
-            { label: '자바스크립트 콘솔', accelerator: 'Alt+CmdOrCtrl+J', click: openConsole },
+            { label: t('menu.viewSource'), accelerator: 'Alt+CmdOrCtrl+U', click: viewSource },
+            { label: t('menu.devTools'), accelerator: 'Alt+CmdOrCtrl+I', click: (_i, win) => activeContents(win)?.toggleDevTools() },
+            { label: t('menu.jsConsole'), accelerator: 'Alt+CmdOrCtrl+J', click: openConsole },
             { type: 'separator' },
             // For working on PPB itself: devtools for the tab strip / toolbar / sidebar.
             {
-              label: '브라우저 UI 개발자 도구',
+              label: t('menu.uiDevTools'),
               accelerator: 'Alt+Shift+CmdOrCtrl+I',
               click: (_i, win) => targetWindow(win)?.webContents.toggleDevTools()
             }
@@ -192,40 +208,40 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
       ]
     },
     {
-      label: '방문 기록',
+      label: t('menu.history'),
       submenu: [
-        { label: '뒤로', accelerator: 'CmdOrCtrl+[', click: onActive((t, id) => t.back(id)) },
-        { label: '앞으로', accelerator: 'CmdOrCtrl+]', click: onActive((t, id) => t.forward(id)) },
+        { label: t('menu.back'), accelerator: 'CmdOrCtrl+[', click: onActive((t, id) => t.back(id)) },
+        { label: t('menu.forward'), accelerator: 'CmdOrCtrl+]', click: onActive((t, id) => t.forward(id)) },
         { type: 'separator' },
         // Chrome's keys: Cmd+Y on macOS, Ctrl+H elsewhere (Ctrl+Y is redo there).
-        { label: '전체 방문 기록 보기', accelerator: isMac ? 'Cmd+Y' : 'Ctrl+H', click: toUi('history') }
+        { label: t('menu.showFullHistory'), accelerator: isMac ? 'Cmd+Y' : 'Ctrl+H', click: toUi('history') }
       ]
     },
     {
-      label: '북마크',
+      label: t('menu.bookmarks'),
       submenu: [
-        { label: '이 페이지를 북마크에 추가/제거', accelerator: 'CmdOrCtrl+D', click: onActive((tabs, id) => toggleBookmark(tabs, id)) }
+        { label: t('menu.toggleBookmark'), accelerator: 'CmdOrCtrl+D', click: onActive((tabs, id) => toggleBookmark(tabs, id)) }
       ]
     },
     {
-      label: '탭',
+      label: t('menu.tab'),
       submenu: [
         {
-          label: '탭 고정/해제',
+          label: t('menu.togglePin'),
           click: onActive((t, id) => t.setPinned(id, !t.isPinned(id)))
         },
         { type: 'separator' },
-        { label: '다음 탭 선택', accelerator: 'Alt+CmdOrCtrl+Right', click: (_i, win) => tabsFor(win)?.activateRelative(1) },
-        { label: '이전 탭 선택', accelerator: 'Alt+CmdOrCtrl+Left', click: (_i, win) => tabsFor(win)?.activateRelative(-1) },
+        { label: t('menu.nextTab'), accelerator: 'Alt+CmdOrCtrl+Right', click: (_i, win) => tabsFor(win)?.activateRelative(1) },
+        { label: t('menu.previousTab'), accelerator: 'Alt+CmdOrCtrl+Left', click: (_i, win) => tabsFor(win)?.activateRelative(-1) },
         hidden('Ctrl+Tab', (_i, win) => tabsFor(win)?.activateRelative(1)),
         hidden('Ctrl+Shift+Tab', (_i, win) => tabsFor(win)?.activateRelative(-1)),
         ...tabNumberKeys,
         { type: 'separator' },
         // Safari's "Show All Tabs" key; Chrome has no equivalent.
-        { label: '모든 탭 보기', accelerator: 'CmdOrCtrl+Shift+\\', click: toUi('tab-overview') }
+        { label: t('menu.showAllTabs'), accelerator: 'CmdOrCtrl+Shift+\\', click: toUi('tab-overview') }
       ]
     },
-    { role: 'windowMenu', label: '창' }
+    { role: 'windowMenu', label: t('menu.window') }
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))

@@ -1,7 +1,9 @@
 import type { TabsState } from '@shared/types'
 import { TabIcon } from './TabIcon'
+import { useT } from '../i18n'
 
 export function TabBar({ state }: { state: TabsState }): React.JSX.Element {
+  const t = useT()
   const api = window.browser.tabs
   return (
     <div className="tabbar">
@@ -19,7 +21,7 @@ export function TabBar({ state }: { state: TabsState }): React.JSX.Element {
           title={tab.title}
         >
           <TabIcon favicon={tab.favicon} loading={tab.isLoading} />
-          {!tab.pinned && <span className="tab-title">{tab.title}</span>}
+          {!tab.pinned && <span className="tab-title">{tab.isNewTab ? t('common.newTab') : tab.title}</span>}
           {!tab.pinned && (
             <button
               className="tab-close"
@@ -27,14 +29,14 @@ export function TabBar({ state }: { state: TabsState }): React.JSX.Element {
                 e.stopPropagation()
                 void api.close(tab.id)
               }}
-              aria-label="탭 닫기"
+              aria-label={t('tabs.close')}
             >
               ×
             </button>
           )}
         </div>
       ))}
-      <button className="tab-new" onClick={() => void api.create()} aria-label="새 탭">
+      <button className="tab-new" onClick={() => void api.create()} aria-label={t('tabs.new')}>
         +
       </button>
     </div>

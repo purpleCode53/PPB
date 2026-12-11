@@ -3,6 +3,7 @@ import type { WebContents } from 'electron'
 import type { AiAgentId } from '@shared/types'
 import type { SafetyGate } from './gate'
 import { clickRisk, INSPECT_SOURCE, keyRisk, typeRisk, type Risk, type TargetInfo } from './inspect'
+import { text } from '@shared/i18n'
 
 /** Name of the isolated world PPB reads pages in; its contexts are hidden from the CDP client. */
 const WORLD = '__ppb_guard__'
@@ -88,8 +89,8 @@ export class CdpGuard {
         if (!p.accept || !dialog || dialog.type === 'alert') return null
         return {
           kind: 'dialog',
-          title: `페이지의 ${dialog.type === 'beforeunload' ? '나가기' : '확인'} 대화상자에서 '확인' 누르기`,
-          reason: '확인 대화상자는 보통 삭제·전송 같은 동작을 마지막으로 확인함',
+          title: text(dialog.type === 'beforeunload' ? 'risk.dialogTitleLeave' : 'risk.dialogTitleConfirm'),
+          reason: text('risk.dialogReason'),
           origin: pageOrigin(wc),
           details: dialog.message ? [dialog.message.slice(0, 500)] : undefined,
           key: `dialog|${dialog.message}`
@@ -97,7 +98,7 @@ export class CdpGuard {
       }
       case 'Page.navigate':
         if (target.childSession || typeof p.url !== 'string') return null
-        return this.gate.navigation(target.agent, pageOrigin(wc), p.url, '주소로 이동')
+        return this.gate.navigation(target.agent, pageOrigin(wc), p.url, text('risk.howAddress'))
       // Downloads stay with PPB's own handling (the save dialog), whatever the client asks for.
       case 'Page.setDownloadBehavior':
         return 'skip'
@@ -108,7 +109,7 @@ export class CdpGuard {
 
   /** A new tab opened by the agent at `url` (Target.createTarget). Throws if it must wait. */
   checkNewTab(agent: AiAgentId, url: string): void {
-    const risk = this.gate.navigation(agent, '', url, '새 탭')
+    const risk = this.gate.navigation(agent, '', url, text('risk.howNewTab'))
     if (!risk) return
     const refusal = this.gate.check(agent, -1, risk)
     if (refusal) throw new GuardRefusal(refusal)
@@ -117,8 +118,8 @@ export class CdpGuard {
   /** A click or Enter that leaves for another site: a link, or a form whose action is elsewhere. */
   private leaving(agent: AiAgentId, t: TargetInfo): Risk | null {
     if (t.crossFrame) return null
-    if (t.href && !t.submit && !t.download) return this.gate.navigation(agent, t.origin, t.href, '링크 클릭')
-    if (t.formAction && (t.submit || (t.inForm && t.editable))) return this.gate.navigation(agent, t.origin, t.formAction, '폼 제출')
+    if (t.href && !t.submit && !t.download) return this.gate.navigation(agent, t.origin, t.href, text('risk.howLink'))
+    if (t.formAction && (t.submit || (t.inForm && t.editable))) return this.gate.navigation(agent, t.origin, t.formAction, text('risk.howForm'))
     return null
   }
 
@@ -126,8 +127,8 @@ export class CdpGuard {
   private unknownFrame(wc: WebContents): Risk {
     return {
       kind: 'frame',
-      title: '다른 사이트 프레임 안 조작',
-      reason: 'PPB가 안을 볼 수 없는 다른 출처 프레임 (결제·로그인 위젯일 수 있음)',
+      title: text('risk.frameActTitle'),
+      reason: text('risk.frameActReason'),
       origin: pageOrigin(wc),
       key: 'frame|child-session'
     }
@@ -207,8 +208,8 @@ function pageOrigin(wc: WebContents): string {
 function uploadRisk(origin: string, files: string[], how: 'input' | 'drop'): Risk {
   return {
     kind: 'upload',
-    title: `파일 ${files.length}개를 페이지에 ${how === 'drop' ? '끌어 놓기' : '올리기'}`,
-    reason: '내 컴퓨터의 파일이 이 사이트로 전송될 수 있음',
+    title: text(how === 'drop' ? 'risk.dropTitle' : 'risk.uploadTitle', { count: files.length }),
+    reason: text('risk.uploadReason'),
     origin,
     details: files.map((f) => `${basename(f)}  (${f})`),
     key: `upload|${files.join('|')}`

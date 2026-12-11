@@ -131,7 +131,7 @@ const settings = () => JSON.parse(readFileSync(settingsPath, 'utf8'))
 let app
 let ui
 async function launch(extra = {}) {
-  const env = { ...process.env, PPB_CLAUDE_PATH: fakeClaude, PPB_CODEX_PATH: fakeCodex, PPB_AI_AGENT: 'claude' }
+  const env = { ...process.env, PPB_CLAUDE_PATH: fakeClaude, PPB_CODEX_PATH: fakeCodex, PPB_AI_AGENT: 'claude', PPB_LANGUAGE: 'ko' }
   delete env.ELECTRON_RENDERER_URL
   delete env.PPB_CLAUDE_MODEL
   delete env.PPB_CODEX_MODEL

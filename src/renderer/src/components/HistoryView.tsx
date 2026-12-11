@@ -3,6 +3,7 @@ import type { HistoryEntry } from '@shared/history'
 import { TabIcon } from './TabIcon'
 import { errorMessage } from '../errorMessage'
 import './HistoryView.css'
+import { getLanguage, relativeDay, t, useLanguage, useT } from '../i18n'
 
 interface Props {
   onClose: () => void
@@ -22,8 +23,19 @@ interface Day {
   entries: HistoryEntry[]
 }
 
-const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })
-const dateFormat = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
+/** Formats for the UI language, made again when it changes. */
+const formats = new Map<string, { time: Intl.DateTimeFormat; date: Intl.DateTimeFormat }>()
+function formatsFor(lang: string): { time: Intl.DateTimeFormat; date: Intl.DateTimeFormat } {
+  let f = formats.get(lang)
+  if (!f) {
+    f = {
+      time: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hour12: false }),
+      date: new Intl.DateTimeFormat(lang, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
+    }
+    formats.set(lang, f)
+  }
+  return f
+}
 
 function startOfDay(t: number): Date {
   const d = new Date(t)
@@ -35,9 +47,10 @@ function dayLabel(start: Date): string {
   const today = startOfDay(Date.now())
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
-  if (start.getTime() === today.getTime()) return `오늘 - ${dateFormat.format(start)}`
-  if (start.getTime() === yesterday.getTime()) return `어제 - ${dateFormat.format(start)}`
-  return dateFormat.format(start)
+  const date = formatsFor(getLanguage()).date.format(start)
+  const daysAgo = start.getTime() === today.getTime() ? 0 : start.getTime() === yesterday.getTime() ? 1 : -1
+  const relative = daysAgo >= 0 ? relativeDay(daysAgo) : null
+  return relative ? t('history.dayLabel', { relative, date }) : date
 }
 
 /** Groups entries (already newest first) by local calendar day. */
@@ -67,6 +80,8 @@ function displayUrl(url: string): string {
  * Drawn in the UI window like the password manager; App hides the page view while it is open.
  */
 export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
+  const t = useT()
+  const language = useLanguage()
   const api = window.browser.history
   const [query, setQuery] = useState('')
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
@@ -115,13 +130,13 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const days = useMemo(() => groupByDay(entries ?? []), [entries])
+  const days = useMemo(() => groupByDay(entries ?? []), [entries, language])
 
   const run = async (action: () => Promise<string | null>): Promise<void> => {
     try {
       setStatus(await action())
     } catch (err) {
-      setStatus(errorMessage(err) ?? '알 수 없는 오류가 발생했습니다.')
+      setStatus(errorMessage(err) ?? t('error.unknown'))
     }
   }
 
@@ -131,7 +146,7 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
     void run(async () => {
       await api.open(entry.url, newTab ? 'new-tab' : 'current')
       if (!newTab) onClose()
-      return newTab ? '새 탭에서 열었습니다.' : null
+      return newTab ? t('history.openedInNewTab') : null
     })
   }
 
@@ -148,33 +163,35 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
       if (!ids.length) return null
       await api.remove(ids)
       setSelected(new Set())
-      return `${ids.length}개 항목을 삭제했습니다.`
+      return t('history.removedCount', { count: ids.length })
     })
 
   /** Without a search: the whole day. While searching: only that day's matches. */
   const removeDay = (day: Day): Promise<void> =>
     run(async () => {
       const searching = query.trim() !== ''
-      const what = searching ? `${day.label}의 검색된 기록 ${day.entries.length}개를` : `${day.label}의 방문 기록을 모두`
-      if (!window.confirm(`${what} 삭제할까요?`)) return null
+      const question = searching
+        ? t('history.removeDayMatches', { day: day.label, count: day.entries.length })
+        : t('history.removeDayAll', { day: day.label })
+      if (!window.confirm(question)) return null
       if (searching) await api.remove(day.entries.map((e) => e.id))
       else await api.removeRange(day.from, day.to)
-      return '삭제했습니다.'
+      return t('history.removed')
     })
 
   const clearAll = (): Promise<void> =>
     run(async () => {
-      if (!window.confirm('전체 방문 기록을 지울까요? 되돌릴 수 없습니다.')) return null
+      if (!window.confirm(t('history.clearQuestion'))) return null
       await api.clear()
-      return '전체 방문 기록을 지웠습니다.'
+      return t('history.cleared')
     })
 
   return (
     <div className="pw-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pw-dialog history-dialog" role="dialog" aria-label="방문 기록">
+      <div className="pw-dialog history-dialog" role="dialog" aria-label={t('history.title')}>
         <header>
-          <span>방문 기록</span>
-          <button className="pw-close" onClick={onClose} aria-label="닫기">
+          <span>{t('history.title')}</span>
+          <button className="pw-close" onClick={onClose} aria-label={t('common.close')}>
             ✕
           </button>
         </header>
@@ -185,27 +202,27 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="방문 기록 검색 (제목, 주소)"
+            placeholder={t('history.searchPlaceholder')}
             autoFocus
             spellCheck={false}
           />
           <button disabled={selected.size === 0} onClick={() => void removeSelected()}>
-            선택 삭제{selected.size ? ` (${selected.size})` : ''}
+            {selected.size ? t('history.removeSelectedCount', { count: selected.size }) : t('history.removeSelected')}
           </button>
           <button className="danger" disabled={!entries?.length && !query} onClick={() => void clearAll()}>
-            전체 방문 기록 지우기
+            {t('history.clearAll')}
           </button>
         </div>
         <div className="history-list">
           {entries && entries.length === 0 && (
-            <p className="pw-empty">{query.trim() ? '검색 결과가 없습니다.' : '방문 기록이 없습니다.'}</p>
+            <p className="pw-empty">{query.trim() ? t('history.noResults') : t('history.empty')}</p>
           )}
           {days.map((day) => (
             <section className="history-day" key={day.key}>
               <h3>
                 <span>{day.label}</span>
                 <button className="history-day-remove" onClick={() => void removeDay(day)}>
-                  {query.trim() ? '이 날짜 검색 결과 삭제' : '이 날짜 기록 삭제'}
+                  {query.trim() ? t('history.removeDayMatchesButton') : t('history.removeDayButton')}
                 </button>
               </h3>
               {day.entries.map((entry) => (
@@ -214,9 +231,9 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
                     type="checkbox"
                     checked={selected.has(entry.id)}
                     onChange={() => toggle(entry.id)}
-                    aria-label="선택"
+                    aria-label={t('history.select')}
                   />
-                  <span className="history-time">{timeFormat.format(entry.visitedAt)}</span>
+                  <span className="history-time">{formatsFor(language).time.format(entry.visitedAt)}</span>
                   <a
                     className="history-link"
                     href={entry.url}
@@ -233,8 +250,8 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
                   <button
                     className="history-remove"
                     onClick={() => void run(async () => (await api.remove([entry.id]), null))}
-                    aria-label="기록에서 삭제"
-                    title="기록에서 삭제"
+                    aria-label={t('history.removeEntry')}
+                    title={t('history.removeEntry')}
                   >
                     ✕
                   </button>
@@ -244,7 +261,7 @@ export function HistoryView({ onClose, focusToken }: Props): React.JSX.Element {
           ))}
           {hasMore && (
             <button className="history-more" onClick={() => setLimit((n) => n + PAGE)}>
-              더 보기
+              {t('history.more')}
             </button>
           )}
         </div>

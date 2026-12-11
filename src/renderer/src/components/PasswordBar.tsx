@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { PasswordOffer, PasswordOfferAnswer } from '@shared/types'
 import { errorMessage } from '../errorMessage'
+import { useT } from '../i18n'
 
 interface Props {
   offer: PasswordOffer
@@ -9,6 +10,7 @@ interface Props {
 
 /** "Save password?" row under the toolbar, after a login is submitted (like Chrome's key bubble). */
 export function PasswordBar({ offer, onDone }: Props): React.JSX.Element {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
   const site = offer.origin.replace(/^https?:\/\//, '')
 
@@ -17,17 +19,17 @@ export function PasswordBar({ offer, onDone }: Props): React.JSX.Element {
       await window.browser.passwords.answerOffer(offer.id, choice)
       onDone()
     } catch (err) {
-      setError(errorMessage(err) ?? '저장하지 못했습니다.')
+      setError(errorMessage(err) ?? t('passwordBar.saveFailed'))
     }
   }
 
   return (
-    <div className="password-bar" role="dialog" aria-label="비밀번호 저장">
+    <div className="password-bar" role="dialog" aria-label={t('passwordBar.label')}>
       <span className="password-bar-key" aria-hidden="true">
         🔑
       </span>
       <span className="password-bar-text">
-        {offer.update ? '비밀번호를 업데이트할까요?' : '비밀번호를 저장할까요?'}
+        {offer.update ? t('passwordBar.updateQuestion') : t('passwordBar.saveQuestion')}
         <span className="password-bar-detail">
           {site}
           {offer.username ? ` · ${offer.username}` : ''}
@@ -35,13 +37,13 @@ export function PasswordBar({ offer, onDone }: Props): React.JSX.Element {
       </span>
       {error && <span className="password-bar-error">{error}</span>}
       {!offer.update && (
-        <button onClick={() => void answer('never')} title="이 사이트에서는 다시 묻지 않습니다">
-          이 사이트는 안 함
+        <button onClick={() => void answer('never')} title={t('passwordBar.neverTitle')}>
+          {t('passwordBar.never')}
         </button>
       )}
-      <button onClick={() => void answer('dismiss')}>닫기</button>
+      <button onClick={() => void answer('dismiss')}>{t('common.close')}</button>
       <button className="primary" onClick={() => void answer('save')}>
-        {offer.update ? '업데이트' : '저장'}
+        {offer.update ? t('passwordBar.update') : t('common.save')}
       </button>
     </div>
   )

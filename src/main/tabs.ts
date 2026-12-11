@@ -7,6 +7,7 @@ import { resolveInput } from './url'
 import { openExternalSafely } from './security'
 import { exitPageFullscreen, WindowFullscreen } from './fullscreen'
 import { INCOGNITO_TAB_URL, NEW_TAB_URL, isNewTabUrl } from './internalPages'
+import { t } from './i18n'
 
 /** How many closed tabs Cmd+Shift+T can bring back. */
 const MAX_CLOSED_TABS = 25
@@ -531,7 +532,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     return {
       id: tab.id,
       url: isNewTab ? '' : (tab.loadError?.url ?? wc.getURL()),
-      title: isNewTab ? '새 탭' : wc.getTitle() || wc.getURL(),
+      title: isNewTab ? t('common.newTab') : wc.getTitle() || wc.getURL(),
       isNewTab,
       favicon: tab.favicon,
       loadError: tab.loadError,
@@ -540,6 +541,11 @@ export class TabManager extends EventEmitter<TabEvents> {
       canGoForward: wc.navigationHistory.canGoForward(),
       pinned: tab.pinned
     }
+  }
+
+  /** Sends the state again (the UI language changed, and with it the new-tab title). */
+  refreshState(): void {
+    this.emitState()
   }
 
   private emitState(): void {

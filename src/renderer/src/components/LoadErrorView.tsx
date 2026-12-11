@@ -1,27 +1,28 @@
 import type { LoadError } from '@shared/types'
+import { t, useT } from '../i18n'
 
 /** Plain-language headline for the common Chromium net errors; anything else gets a generic one. */
 function headline(code: number): string {
   switch (code) {
     case -105: // ERR_NAME_NOT_RESOLVED
     case -137: // ERR_NAME_RESOLUTION_FAILED
-      return '주소를 찾을 수 없습니다'
+      return t('loadError.nameNotResolved')
     case -106: // ERR_INTERNET_DISCONNECTED
-      return '인터넷에 연결되어 있지 않습니다'
+      return t('loadError.offline')
     case -102: // ERR_CONNECTION_REFUSED
-      return '사이트에서 연결을 거부했습니다'
+      return t('loadError.refused')
     case -7: // ERR_TIMED_OUT
     case -118: // ERR_CONNECTION_TIMED_OUT
-      return '사이트 응답 시간이 초과되었습니다'
+      return t('loadError.timedOut')
     case -101: // ERR_CONNECTION_RESET
     case -100: // ERR_CONNECTION_CLOSED
-      return '연결이 끊어졌습니다'
+      return t('loadError.reset')
     case -109: // ERR_ADDRESS_UNREACHABLE
-      return '사이트에 연결할 수 없습니다'
+      return t('loadError.unreachable')
     default:
       // -200..-299 are certificate errors.
-      if (code <= -200 && code > -300) return '안전한 연결을 만들 수 없습니다'
-      return '페이지를 열 수 없습니다'
+      if (code <= -200 && code > -300) return t('loadError.certificate')
+      return t('loadError.generic')
   }
 }
 
@@ -41,6 +42,7 @@ export function LoadErrorView({
   error: LoadError
   onRetry: () => void
 }): React.JSX.Element {
+  useT()
   return (
     <div className="load-error" role="alert">
       <div className="load-error-body">
@@ -52,10 +54,10 @@ export function LoadErrorView({
         <h1>{headline(error.code)}</h1>
         <p className="load-error-url">{hostOf(error.url)}</p>
         <p className="load-error-code">
-          {error.description || '알 수 없는 오류'} ({error.code})
+          {error.description || t('loadError.unknown')} ({error.code})
         </p>
         <button className="load-error-retry" onClick={onRetry}>
-          다시 시도
+          {t('common.retry')}
         </button>
       </div>
     </div>

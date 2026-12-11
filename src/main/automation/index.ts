@@ -53,7 +53,7 @@ export class Automation {
   /** "멈추기": the agents lose the tabs at once (until their next task) and open questions are refused. */
   takeOver(): void {
     this.bridge.revokeAgents()
-    this.safety.cancel('사용자가 에이전트를 멈추고 브라우저를 직접 조작합니다.')
+    this.safety.cancel('사용자가 에이전트를 멈추고 브라우저를 직접 조작합니다.') // i18n-ignore: told to the agent
   }
 
   reviewTool(agent: AiAgentId, tool: string, input: unknown, options?: ToolReviewOptions): Promise<ToolReview> {
@@ -72,7 +72,7 @@ export class Automation {
   }
 
   stop(): void {
-    this.safety.cancel('브라우저 창이 닫혔습니다.')
+    this.safety.cancel('브라우저 창이 닫혔습니다.') // i18n-ignore: told to the agent
     this.bridge.stop()
     try {
       rmSync(endpointFile(), { force: true })

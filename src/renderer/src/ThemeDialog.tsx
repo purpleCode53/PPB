@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { THEME_COLORS, type ThemeColor, type ThemeSettings } from '@shared/theme'
 import './theme-dialog.css'
+import { useT } from './i18n'
 
 const defaults: Record<ThemeSettings['base'], Record<ThemeColor, string>> = {
   light: { accent: '#5141c9', toolbar: '#ffffff', tabbar: '#eef0f3', 'active-tab': '#ffffff', sidebar: '#ffffff' },
@@ -41,6 +42,7 @@ export function useTheme(): ThemeSettings | null {
 }
 
 export function ThemeDialog({ theme, onClose }: { theme: ThemeSettings; onClose: () => void }): React.JSX.Element {
+  const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState(false)
   const { base } = theme
@@ -60,20 +62,20 @@ export function ThemeDialog({ theme, onClose }: { theme: ThemeSettings; onClose:
   return (
     <dialog className="theme-dialog" ref={dialog} aria-labelledby="theme-title" onCancel={onClose}>
       <header>
-        <h2 id="theme-title">테마</h2>
-        <button type="button" onClick={onClose} aria-label="닫기">×</button>
+        <h2 id="theme-title">{t('themeDialog.title')}</h2>
+        <button type="button" onClick={onClose} aria-label={t('common.close')}>×</button>
       </header>
       <label className="theme-row">
-        기본 테마
+        {t('themeDialog.base')}
         <select value={base} onChange={(event) => save(window.browser.theme.select(event.currentTarget.value === 'dark' ? 'dark' : 'light'))}>
-          <option value="light">라이트</option>
-          <option value="dark">다크</option>
+          <option value="light">{t('themeDialog.light')}</option>
+          <option value="dark">{t('themeDialog.dark')}</option>
         </select>
       </label>
-      <p className="theme-note">색상은 테마별로 저장됩니다. 글자가 잘 보이도록 화면에 적용되는 색조가 조정될 수 있습니다.</p>
+      <p className="theme-note">{t('themeDialog.note')}</p>
       {colorKeys.map((key) => (
         <label className="theme-row" key={`${base}:${key}`}>
-          {THEME_COLORS[key]}
+          {t(THEME_COLORS[key])}
           <input
             type="color"
             value={colors[key] ?? defaults[base][key]}
@@ -81,10 +83,10 @@ export function ThemeDialog({ theme, onClose }: { theme: ThemeSettings; onClose:
           />
         </label>
       ))}
-      {error && <p role="alert">테마를 저장하지 못했습니다.</p>}
+      {error && <p role="alert">{t('themeDialog.saveFailed')}</p>}
       <footer>
         <button type="button" disabled={!Object.keys(colors).length} onClick={() => save(window.browser.theme.reset(base))}>
-          초기화
+          {t('themeDialog.reset')}
         </button>
       </footer>
     </dialog>

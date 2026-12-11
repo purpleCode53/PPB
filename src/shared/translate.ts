@@ -3,22 +3,43 @@
  * agent does the translating, in one-off calls apart from the chat (src/main/translate).
  * Kept apart from types.ts so the feature stays in its own files.
  */
+import type { MessageKey } from './i18n'
 
-/** Languages a page can be translated into. `code` is a BCP 47 tag; its base (`zh`) is what detection compares. */
+/**
+ * Languages a page can be translated into. `code` is a BCP 47 tag; its base (`zh`) is what detection
+ * compares. `english` names the language in the AI prompt; the menus name it with `translateLanguageKey`.
+ */
 export const TRANSLATE_LANGUAGES = [
-  { code: 'ko', label: '한국어', english: 'Korean' },
-  { code: 'en', label: '영어', english: 'English' },
-  { code: 'ja', label: '일본어', english: 'Japanese' },
-  { code: 'zh-CN', label: '중국어(간체)', english: 'Simplified Chinese' },
-  { code: 'zh-TW', label: '중국어(번체)', english: 'Traditional Chinese' },
-  { code: 'es', label: '스페인어', english: 'Spanish' },
-  { code: 'fr', label: '프랑스어', english: 'French' },
-  { code: 'de', label: '독일어', english: 'German' }
+  { code: 'ko', english: 'Korean' },
+  { code: 'en', english: 'English' },
+  { code: 'ja', english: 'Japanese' },
+  { code: 'zh-CN', english: 'Simplified Chinese' },
+  { code: 'zh-TW', english: 'Traditional Chinese' },
+  { code: 'es', english: 'Spanish' },
+  { code: 'fr', english: 'French' },
+  { code: 'de', english: 'German' }
 ] as const
 
 export type TranslateLanguage = (typeof TRANSLATE_LANGUAGES)[number]['code']
 
 export const DEFAULT_TRANSLATE_TARGET: TranslateLanguage = 'ko'
+
+export function isTranslateLanguage(value: unknown): value is TranslateLanguage {
+  return TRANSLATE_LANGUAGES.some((l) => l.code === value)
+}
+
+/**
+ * The target until the user picks one: the UI language when pages can be translated into it
+ * (English UI → English, like Chrome), else Korean.
+ */
+export function defaultTranslateTarget(uiLanguage: string): TranslateLanguage {
+  return isTranslateLanguage(uiLanguage) ? uiLanguage : DEFAULT_TRANSLATE_TARGET
+}
+
+/** The message key naming a target language in the UI. */
+export function translateLanguageKey(code: TranslateLanguage): MessageKey {
+  return `translateLang.${code}`
+}
 
 /** Where one tab's translation stands, as the toolbar shows it. */
 export interface TranslateTabState {

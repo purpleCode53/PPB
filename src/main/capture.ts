@@ -2,6 +2,7 @@ import { access, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, type WebContents } from 'electron'
 import type { CaptureMode } from '@shared/types'
+import { t } from './i18n'
 
 /** Chromium refuses textures beyond ~16k px per side; very long pages are cut at this height. */
 const MAX_FULL_PAGE_HEIGHT = 16_384
@@ -29,9 +30,9 @@ export async function capturePage(wc: WebContents, mode: CaptureMode): Promise<C
   const png =
     mode === 'full'
       ? await captureFullPage(wc)
-      : (await withTimeout(wc.capturePage(), STEP_TIMEOUT_MS, '페이지가 응답하지 않아 캡처하지 못했습니다.')).toPNG()
+      : (await withTimeout(wc.capturePage(), STEP_TIMEOUT_MS, t('capture.timeout'))).toPNG()
   const image = nativeImage.createFromBuffer(png)
-  if (image.isEmpty()) throw new Error('캡처한 이미지가 비어 있습니다.')
+  if (image.isEmpty()) throw new Error(t('ai.captureEmpty'))
   const { width, height } = image.getSize()
   return { png, width, height, title: wc.getTitle() }
 }
@@ -40,7 +41,7 @@ export async function capturePage(wc: WebContents, mode: CaptureMode): Promise<C
 export async function saveCapture(win: BrowserWindow | null, capture: Capture): Promise<string | null> {
   const options: Electron.SaveDialogOptions = {
     defaultPath: join(app.getPath('downloads'), fileName(capture.title)),
-    filters: [{ name: 'PNG 이미지', extensions: ['png'] }]
+    filters: [{ name: t('capture.pngImage'), extensions: ['png'] }]
   }
   const { canceled, filePath } = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
   if (canceled || !filePath) return null
@@ -59,27 +60,27 @@ export async function saveCapture(win: BrowserWindow | null, capture: Capture): 
   return filePath
 }
 
-/** Node's file errors ("EACCES: permission denied, open '/full/path'") as a Korean sentence, without the path. */
+/** Node's file errors ("EACCES: permission denied, open '/full/path'") as a sentence in the UI language, without the path. */
 function saveErrorMessage(err: unknown): string {
   const code = (err as NodeJS.ErrnoException | null)?.code
   switch (code) {
     case 'EACCES':
     case 'EPERM':
-      return '이 폴더에 저장할 권한이 없습니다. 다른 폴더를 골라 주세요.'
+      return t('capture.errorPermission')
     case 'EROFS':
-      return '읽기 전용 위치라 저장할 수 없습니다. 다른 폴더를 골라 주세요.'
+      return t('capture.errorReadOnly')
     case 'ENOSPC':
     case 'EDQUOT':
-      return '저장 공간이 부족합니다.'
+      return t('capture.errorNoSpace')
     case 'ENOENT':
     case 'ENOTDIR':
-      return '저장할 폴더를 찾을 수 없습니다.'
+      return t('capture.errorNoFolder')
     case 'EISDIR':
-      return '같은 이름의 폴더가 있어 저장할 수 없습니다.'
+      return t('capture.errorIsFolder')
     case 'ENAMETOOLONG':
-      return '파일 이름이나 경로가 너무 깁니다.'
+      return t('capture.errorNameTooLong')
     default:
-      return code ? `파일을 저장하지 못했습니다. (${code})` : '파일을 저장하지 못했습니다.'
+      return code ? t('capture.errorSaveCode', { code }) : t('capture.errorSave')
   }
 }
 
@@ -92,7 +93,7 @@ async function captureFullPage(wc: WebContents): Promise<Buffer> {
   // CDP calls are held while a navigation is pending and the new document starts out empty,
   // so let a load in progress (often the AI agent driving the tab) settle first.
   await waitForLoad(wc, LOAD_WAIT_MS)
-  if (wc.isDestroyed()) throw new Error('탭이 닫혀 캡처하지 못했습니다.')
+  if (wc.isDestroyed()) throw new Error(t('capture.tabClosed'))
 
   const dbg = wc.debugger
   // The automation bridge may already own the debugger; reuse it and leave it attached then.
@@ -102,12 +103,12 @@ async function captureFullPage(wc: WebContents): Promise<Buffer> {
     withTimeout(
       dbg.sendCommand(method, params),
       STEP_TIMEOUT_MS,
-      '페이지가 응답하지 않아 캡처하지 못했습니다. 페이지 로딩이 끝난 뒤 다시 시도해 주세요.'
+      t('capture.timeoutFull')
     )
   try {
     const metrics = await send('Page.getLayoutMetrics')
     const size = metrics.cssContentSize
-    if (!size?.width || !size?.height) throw new Error(NOT_DRAWN)
+    if (!size?.width || !size?.height) throw new Error(t('capture.notDrawn'))
     // contentSize is in device pixels; the ratio is the display scale (2 on Retina).
     const dpr = metrics.contentSize.width / size.width || 1
     const width = Math.ceil(size.width)
@@ -118,15 +119,13 @@ async function captureFullPage(wc: WebContents): Promise<Buffer> {
       clip: { x: 0, y: 0, width, height, scale: 1 }
     }).catch((err: Error) => {
       // A navigation can still swap the document between the two calls ("Cannot take screenshot with 0 width").
-      throw /0 width|0 height/i.test(err.message) ? new Error(NOT_DRAWN) : err
+      throw /0 width|0 height/i.test(err.message) ? new Error(t('capture.notDrawn')) : err
     })
     return Buffer.from(data, 'base64')
   } finally {
     if (!wasAttached && !wc.isDestroyed() && dbg.isAttached()) dbg.detach()
   }
 }
-
-const NOT_DRAWN = '페이지가 아직 화면에 그려지지 않아 캡처하지 못했습니다. 잠시 후 다시 시도해 주세요.'
 
 /** Resolves when the tab stops loading, it is destroyed, or `ms` passes, whichever comes first. */
 function waitForLoad(wc: WebContents, ms: number): Promise<void> {
@@ -158,5 +157,5 @@ function fileName(title: string): string {
   const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`
   // Strip characters that are invalid in file names on any OS.
   const safe = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().slice(0, 60)
-  return `${safe ? `${safe} ` : ''}캡처 ${stamp}.png`
+  return `${safe ? `${safe} ` : ''}${t('capture.fileName')} ${stamp}.png`
 }

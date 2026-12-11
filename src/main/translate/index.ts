@@ -2,7 +2,9 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import type { AiAgentId } from '@shared/types'
 import {
-  DEFAULT_TRANSLATE_TARGET,
+  defaultTranslateTarget,
+  isTranslateLanguage,
+  translateLanguageKey,
   TRANSLATE_IPC,
   TRANSLATE_LANGUAGES,
   type TranslateLanguage,
@@ -17,6 +19,7 @@ import { handle, on } from '../security'
 import { baseLang, detectLanguage } from './lang'
 import { buildPrompt, callAgent, parseReply, TranslateError } from './engine'
 import { page, type Segment } from './pageScript'
+import { getLanguage, onLanguageChange, t } from '../i18n'
 
 /**
  * Page translation, like Chrome's: the toolbar offers 번역 when a page is in another language than
@@ -40,11 +43,13 @@ const SAMPLE_CHARS = 2000
 /** How often a translated page is checked for new content. */
 const FOLLOW_MS = 2000
 /** Shown when the agent's replies were never well-formed translations. */
-const UNREADABLE_REPLY = 'AI의 답을 번역 결과로 읽지 못했습니다. 다시 시도하세요.'
+const unreadableReply = (): string => t('translate.unreadableReply')
 /** Translations remembered (per target language), so the same sentence isn't sent twice. */
 const CACHE_SIZE = 20_000
 
-interface Prefs extends TranslatePrefs {
+interface Prefs {
+  /** The target the user picked; unset, it follows the UI language (`currentTarget`). */
+  target?: TranslateLanguage
   /** Agents the user agreed to send page text to (the notice is shown once per agent). */
   consented: AiAgentId[]
 }
@@ -53,7 +58,7 @@ const prefsPath = (): string => join(app.getPath('userData'), 'translate.json')
 
 function loadPrefs(): Prefs {
   const raw = readJson<Partial<Prefs>>(prefsPath(), {})
-  const target = TRANSLATE_LANGUAGES.some((l) => l.code === raw.target) ? (raw.target as TranslateLanguage) : DEFAULT_TRANSLATE_TARGET
+  const target = isTranslateLanguage(raw.target) ? raw.target : undefined
   const consented = Array.isArray(raw.consented) ? raw.consented.filter((a): a is AiAgentId => a === 'claude' || a === 'codex') : []
   return { target, consented }
 }
@@ -73,8 +78,10 @@ function savePrefs(next: Prefs): void {
   }
 }
 
-const publicPrefs = (): TranslatePrefs => ({ target: getPrefs().target })
-const languageLabel = (code: TranslateLanguage): string => TRANSLATE_LANGUAGES.find((l) => l.code === code)?.label ?? code
+/** The language pages are translated into: the user's pick, else the UI language's default. */
+const currentTarget = (): TranslateLanguage => getPrefs().target ?? defaultTranslateTarget(getLanguage())
+const publicPrefs = (): TranslatePrefs => ({ target: currentTarget() })
+const languageLabel = (code: TranslateLanguage): string => t(translateLanguageKey(code))
 
 /** The agent picked in the AI panel (reported by the UI), else the default one. */
 let panelAgent: AiAgentId | null = null
@@ -112,6 +119,7 @@ interface TabEntry {
 
 export class PageTranslator {
   private readonly entries = new Map<number, TabEntry>()
+  private readonly stopFollowingLanguage: () => void
 
   constructor(
     private readonly tabs: TabManager,
@@ -120,6 +128,12 @@ export class PageTranslator {
     tabs.on('added', (id) => this.attach(id))
     tabs.on('removed', (id) => this.drop(id))
     for (const id of tabs.ids()) this.attach(id)
+    // A target the user never picked follows the UI language.
+    this.stopFollowingLanguage = onLanguageChange(() => {
+      if (getPrefs().target) return
+      if (!win.isDestroyed()) win.webContents.send(TRANSLATE_IPC.prefsChanged, publicPrefs())
+      this.refreshOffers()
+    })
   }
 
   state(tabId: number): TranslateTabState | null {
@@ -127,6 +141,7 @@ export class PageTranslator {
   }
 
   dispose(): void {
+    this.stopFollowingLanguage()
     for (const id of [...this.entries.keys()]) this.drop(id)
   }
 
@@ -218,7 +233,7 @@ export class PageTranslator {
   }
 
   private offers(pageLang: string | null | undefined): boolean {
-    return !!pageLang && pageLang !== 'und' && pageLang !== baseLang(getPrefs().target)
+    return !!pageLang && pageLang !== 'und' && pageLang !== baseLang(currentTarget())
   }
 
   // ---- translating a page ----
@@ -228,12 +243,12 @@ export class PageTranslator {
     const entry = this.entries.get(id)
     if (!entry || entry.state.status === 'translating') return
     const wc = this.translatable(id)
-    if (!wc) return this.update(id, { error: '이 페이지는 번역할 수 없습니다.' })
+    if (!wc) return this.update(id, { error: t('translate.notTranslatable') })
     const agent = currentAgent()
     if (!(await this.consent(agent))) return
     if (entry.state.status === 'translated') await this.restore(id)
 
-    const target = getPrefs().target
+    const target = currentTarget()
     const job: Job = { abort: new AbortController(), target, agent, budget: MAX_PAGE_CHARS, following: false }
     entry.job = job
     this.update(id, {
@@ -249,7 +264,7 @@ export class PageTranslator {
       if (job.abort.signal.aborted) return
       if (segments.length === 0) {
         entry.job = undefined
-        this.update(id, { status: 'idle', progress: undefined, error: '번역할 글을 찾지 못했습니다.' })
+        this.update(id, { status: 'idle', progress: undefined, error: t('translate.noText') })
         return
       }
       job.budget -= segments.reduce((n, [, t]) => n + t.length, 0)
@@ -265,7 +280,7 @@ export class PageTranslator {
           status: 'idle',
           progress: undefined,
           failedPieces: 0,
-          error: result.fatal ?? (result.failed ? UNREADABLE_REPLY : '번역 결과를 페이지에 넣지 못했습니다. 다시 시도하세요.')
+          error: result.fatal ?? (result.failed ? unreadableReply() : t('translate.applyFailed'))
         })
         return
       }
@@ -436,15 +451,11 @@ export class PageTranslator {
     const label = agentLabel(agent)
     const { response } = await dialog.showMessageBox(this.win, {
       type: 'info',
-      buttons: ['취소', '동의하고 번역'],
+      buttons: [t('common.cancel'), t('translate.consentTranslate')],
       defaultId: 1,
       cancelId: 0,
-      message: '페이지 내용이 AI로 전송됩니다',
-      detail:
-        `번역하려면 페이지에 보이는 글(또는 선택한 글)을 ${label}에 보내야 합니다. ${label}은(는) 이 컴퓨터에 설치된 CLI와 ` +
-        `사용자 계정으로 실행되며, 보낸 글은 해당 서비스의 정책에 따라 처리됩니다.\n\n` +
-        '비밀번호 입력창, 로그인 폼, 입력 중인 글, 코드 블록은 보내지 않습니다. ' +
-        `번역은 AI 패널의 대화와 따로 처리되고 대화 기록에 남지 않습니다.\n\n이 안내는 ${label}에 대해 한 번만 표시됩니다.`
+      message: t('translate.consentMessage'),
+      detail: t('translate.consentDetail', { agent: label })
     })
     if (response !== 1) return false
     savePrefs({ ...getPrefs(), consented: [...getPrefs().consented.filter((a) => a !== agent), agent] })
@@ -454,8 +465,13 @@ export class PageTranslator {
   // ---- target language ----
 
   setTarget(target: TranslateLanguage): void {
-    if (target === getPrefs().target) return
+    if (target === currentTarget() && getPrefs().target) return
     savePrefs({ ...getPrefs(), target })
+    this.refreshOffers()
+  }
+
+  /** The target changed (picked, or the UI language moved an unpicked one): re-check which pages to offer. */
+  refreshOffers(): void {
     for (const entry of this.entries.values()) {
       if (entry.state.status === 'idle') {
         entry.state = { ...entry.state, offer: this.offers(entry.state.pageLang) }
@@ -465,11 +481,11 @@ export class PageTranslator {
   }
 
   private languageMenu(): MenuItemConstructorOptions {
-    const target = getPrefs().target
+    const target = currentTarget()
     return {
-      label: '번역할 언어',
+      label: t('translate.targetLanguage'),
       submenu: TRANSLATE_LANGUAGES.map((l) => ({
-        label: l.label,
+        label: languageLabel(l.code),
         type: 'radio' as const,
         checked: l.code === target,
         click: () => this.setTarget(l.code)
@@ -481,15 +497,15 @@ export class PageTranslator {
   private pageItems(id: number): MenuItemConstructorOptions[] {
     const entry = this.entries.get(id)
     const status = entry?.state.status ?? 'idle'
-    const target = languageLabel(getPrefs().target)
-    if (status === 'translating') return [{ label: '번역 취소', click: () => void this.restore(id) }]
+    const target = languageLabel(currentTarget())
+    if (status === 'translating') return [{ label: t('translate.cancelTranslation'), click: () => void this.restore(id) }]
     if (status === 'translated') {
       return [
-        { label: '원문 보기', click: () => void this.restore(id) },
-        { label: `다시 번역 (${target})`, click: () => void this.start(id) }
+        { label: t('translate.showOriginal'), click: () => void this.restore(id) },
+        { label: t('translate.translateAgain', { language: target }), click: () => void this.start(id) }
       ]
     }
-    return [{ label: `이 페이지를 ${target}(으)로 번역`, enabled: !!this.translatable(id), click: () => void this.start(id) }]
+    return [{ label: t('translate.translatePageTo', { language: target }), enabled: !!this.translatable(id), click: () => void this.start(id) }]
   }
 
   /** The ▾ next to the toolbar's 번역 button (native, so it is drawn above the page). */
@@ -513,11 +529,11 @@ export class PageTranslator {
     const items: MenuItemConstructorOptions[] = []
     if (selection && this.translatable(id)) {
       items.push(
-        { label: `선택한 내용 번역 (${languageLabel(getPrefs().target)})`, click: () => void this.translateSelection(id, selection) },
-        { label: '복사', click: () => wc.copy() }
+        { label: t('translate.translateSelection', { language: languageLabel(currentTarget()) }), click: () => void this.translateSelection(id, selection) },
+        { label: t('common.copy'), click: () => wc.copy() }
       )
     } else if (selection) {
-      items.push({ label: '복사', click: () => wc.copy() })
+      items.push({ label: t('common.copy'), click: () => wc.copy() })
     }
     if (this.translatable(id)) {
       if (items.length) items.push({ type: 'separator' })
@@ -536,17 +552,17 @@ export class PageTranslator {
     entry.selection?.abort()
     const abort = new AbortController()
     entry.selection = abort
-    const target = getPrefs().target
+    const target = currentTarget()
     const text = selected.slice(0, MAX_SELECTION)
-    const title = `번역 · ${languageLabel(target)} · ${agentLabel(agent)}`
-    const note = selected.length > MAX_SELECTION ? `선택한 글이 길어 앞부분 ${MAX_SELECTION.toLocaleString()}자만 번역했습니다.` : undefined
+    const title = t('translate.popupTitle', { language: languageLabel(target), agent: agentLabel(agent) })
+    const note = selected.length > MAX_SELECTION ? t('translate.selectionTruncated', { max: MAX_SELECTION }) : undefined
     try {
       await page.popup(wc, { state: 'loading', title })
       const key = cacheKey(target, text)
       let translation = cache.get(key)
       if (translation === undefined) {
         const result = await translateTexts(agent, target, [text], abort.signal)
-        if (!result) throw new TranslateError(UNREADABLE_REPLY)
+        if (!result) throw new TranslateError(unreadableReply())
         translation = result[0]
         remember(key, translation)
       }
@@ -580,7 +596,7 @@ async function translateTexts(
 function describe(err: unknown): string {
   if (err instanceof TranslateError) return err.message
   const message = err instanceof Error ? err.message : String(err)
-  return `번역 중 오류가 발생했습니다: ${message.slice(0, 160)}`
+  return t('translate.unexpectedError', { message: message.slice(0, 160) })
 }
 
 /** IPC for the UI window (toolbar button). `get` returns the translator of the window that asks. */

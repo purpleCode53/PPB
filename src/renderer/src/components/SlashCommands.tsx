@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SavedCommand } from '@shared/types'
 import { errorMessage } from '../errorMessage'
 import './SlashCommands.css'
+import { t, useLanguage, useT } from '../i18n'
 
 const MAX_NAME = 30
 const MAX_PROMPT = 4000
@@ -23,13 +24,13 @@ function matches(commands: SavedCommand[], query: string): SavedCommand[] {
 /** The same checks the main process makes, so the editor can show them inline. */
 function validationError(list: SavedCommand[], index: number): string | null {
   const { name, prompt } = list[index]
-  if (!name) return '이름을 입력하세요.'
-  if (/\s/.test(name)) return '이름에는 공백을 쓸 수 없습니다.'
-  if (name.length > MAX_NAME) return `이름은 ${MAX_NAME}자까지입니다.`
+  if (!name) return t('slash.errorName')
+  if (/\s/.test(name)) return t('slash.errorSpace')
+  if (name.length > MAX_NAME) return t('slash.errorNameLong', { max: MAX_NAME })
   const key = name.toLowerCase()
-  if (list.some((c, i) => i !== index && c.name.toLowerCase() === key)) return `이미 있는 이름입니다: /${name}`
-  if (!prompt.trim()) return '지시문을 입력하세요.'
-  if (prompt.length > MAX_PROMPT) return `지시문은 ${MAX_PROMPT}자까지입니다.`
+  if (list.some((c, i) => i !== index && c.name.toLowerCase() === key)) return t('slash.errorDuplicate', { name })
+  if (!prompt.trim()) return t('slash.errorPrompt')
+  if (prompt.length > MAX_PROMPT) return t('slash.errorPromptLong', { max: MAX_PROMPT })
   return null
 }
 
@@ -59,9 +60,11 @@ export function useSlashCommands(
   const [dismissedFor, setDismissedFor] = useState<string | null>(null)
   const [managerOpen, setManagerOpen] = useState(false)
 
+  // Again on a language change: until the user saves a list, the starter commands follow the language.
+  const language = useLanguage()
   useEffect(() => {
     void window.browser.commands.list().then(setCommands)
-  }, [])
+  }, [language])
 
   const query = slashQuery(input)
   const items = useMemo(() => (query === null ? [] : matches(commands, query)), [commands, query])
@@ -121,7 +124,7 @@ export function useSlashCommands(
   }
 
   const menu = open ? (
-    <div className="slash-menu" role="listbox" aria-label="저장된 명령">
+    <div className="slash-menu" role="listbox" aria-label={t('slash.saved')}>
       {items.map((c, i) => (
         <div
           key={c.name}
@@ -146,7 +149,7 @@ export function useSlashCommands(
           setManagerOpen(true)
         }}
       >
-        명령 관리…
+        {t('slash.manage')}
       </div>
     </div>
   ) : null
@@ -170,6 +173,7 @@ interface ManagerProps {
 
 /** Add, edit and delete saved commands. Changes are kept only when saved. */
 function CommandsManager({ commands, onSaved, onClose }: ManagerProps): React.JSX.Element {
+  const t = useT()
   const [draft, setDraft] = useState<SavedCommand[]>(() => commands.map((c) => ({ ...c })))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -221,13 +225,13 @@ function CommandsManager({ commands, onSaved, onClose }: ManagerProps): React.JS
   }
 
   return (
-    <div className="cmd-manager" role="dialog" aria-label="명령 관리">
+    <div className="cmd-manager" role="dialog" aria-label={t('slash.manager')}>
       <header>
-        <strong>명령 관리</strong>
-        <span className="cmd-help">입력창에서 / 로 불러옵니다</span>
+        <strong>{t('slash.manager')}</strong>
+        <span className="cmd-help">{t('slash.help')}</span>
       </header>
       <div className="cmd-list" ref={listRef}>
-        {draft.length === 0 && <p className="hint">저장된 명령이 없습니다. 아래에서 추가하세요.</p>}
+        {draft.length === 0 && <p className="hint">{t('slash.none')}</p>}
         {draft.map((c, i) => (
           <div key={i} className={errors[i] && (c.name || c.prompt) ? 'cmd-row invalid' : 'cmd-row'}>
             <div className="cmd-row-head">
@@ -235,28 +239,28 @@ function CommandsManager({ commands, onSaved, onClose }: ManagerProps): React.JS
               <input
                 className="cmd-name"
                 value={c.name}
-                placeholder="이름 (예: 요약)"
+                placeholder={t('slash.namePlaceholder')}
                 maxLength={MAX_NAME + 1}
                 onChange={(e) => edit(i, { name: e.target.value.replace(/^\/+/, '') })}
-                aria-label="명령 이름"
+                aria-label={t('slash.nameLabel')}
               />
               <button
                 type="button"
                 className="cmd-delete"
                 onClick={() => setDraft((d) => d.filter((_, j) => j !== i))}
-                aria-label={`/${c.name} 삭제`}
-                title="삭제"
+                aria-label={t('slash.deleteLabel', { name: c.name })}
+                title={t('common.delete')}
               >
-                삭제
+                {t('common.delete')}
               </button>
             </div>
             <textarea
               className="cmd-prompt"
               value={c.prompt}
-              placeholder="지시문 (예: 이 페이지를 세 줄로 요약해 줘)"
+              placeholder={t('slash.promptPlaceholder')}
               rows={2}
               onChange={(e) => edit(i, { prompt: e.target.value })}
-              aria-label="지시문"
+              aria-label={t('slash.promptLabel')}
             />
             {errors[i] && (c.name || c.prompt) && <div className="cmd-error">{errors[i]}</div>}
           </div>
@@ -265,14 +269,14 @@ function CommandsManager({ commands, onSaved, onClose }: ManagerProps): React.JS
       {error && <div className="cmd-error cmd-error-main">{error}</div>}
       <footer>
         <button type="button" className="cmd-add" onClick={add}>
-          + 명령 추가
+          {t('slash.add')}
         </button>
         <span className="cmd-spacer" />
         <button type="button" onClick={onClose}>
-          취소
+          {t('common.cancel')}
         </button>
         <button type="button" className="cmd-save" onClick={() => void save()} disabled={saving}>
-          저장
+          {t('common.save')}
         </button>
       </footer>
     </div>

@@ -31,6 +31,7 @@ import { flushHistory, getHistory, registerHistoryIpc } from './history'
 import { attachImage, clearAttachments, discardAttachment, imageNote, takeAttachments } from './ai/attachments'
 import { PageTranslator, registerTranslateIpc } from './translate'
 import { exitMacAfterCleanup } from './shutdown'
+import { onLanguageChange, registerI18nIpc, t } from './i18n'
 
 loadDevEnv()
 installSecurityGuards()
@@ -196,19 +197,19 @@ function registerIpc(): void {
   handle(IPC.aiPageContext, (e) => tabsFor(e.sender)?.getActivePageContext() ?? null)
   handle(IPC.aiAgents, (e) => isIncognito(e.sender) ? [] : listAgents())
   handle(IPC.aiAsk, async (e, requestId: number, question: string, options: AskOptions = {}) => {
-    if (isIncognito(e.sender)) throw new Error('시크릿 창에서는 AI를 사용할 수 없습니다.')
+    if (isIncognito(e.sender)) throw new Error(t('error.aiIncognito'))
     const emit = (event: AiStreamEvent): void => {
       if (!e.sender.isDestroyed()) e.sender.send(IPC.aiEvent, event)
     }
     const tabs = tabsFor(e.sender)
     ai ??= createAiProvider({
       mcp: async (agent) => {
-        if (!automation) throw new Error('브라우저 창이 없습니다.')
+        if (!automation) throw new Error(t('error.noBrowserWindow'))
         return automation.browserMcp(agent)
       },
       setBusy: (agent, busy) => automation?.setBusy(agent, busy),
       reviewTool: async (agent, tool, input, options) =>
-        automation ? automation.reviewTool(agent, tool, input, options) : { allow: false, reason: '브라우저 창이 없습니다.' }
+        automation ? automation.reviewTool(agent, tool, input, options) : { allow: false, reason: '브라우저 창이 없습니다.' } // i18n-ignore: told to the agent
     })
     // Attachments are consumed here, sent or not: the chat keeps only their thumbnails.
     const images = options.attachments?.length ? takeAttachments(options.attachments) : []
@@ -259,7 +260,7 @@ function registerIpc(): void {
     if (isIncognito(e.sender)) return
     cancelGather?.()
     // A pending confirmation is refused with the answer: the agent is told no, not left hanging.
-    automation?.safety.cancel('사용자가 답변을 중단했습니다.')
+    automation?.safety.cancel('사용자가 답변을 중단했습니다.') // i18n-ignore: told to the agent
     ai?.stop()
   })
   // 멈추기: unlike ■ (which lets the agent wind down and keep its browser connection), the agent
@@ -280,7 +281,7 @@ function registerIpc(): void {
     if (isIncognito(e.sender)) return
     cancelGather?.()
     clearAttachments()
-    automation?.safety.cancel('새 대화를 시작했습니다.')
+    automation?.safety.cancel('새 대화를 시작했습니다.') // i18n-ignore: told to the agent
     automation?.safety.forgetSites()
     ai?.reset()
   })
@@ -310,7 +311,7 @@ function registerIpc(): void {
   })
   // The preview's capture moves to the AI attachments (by id; the renderer never passes paths or bytes).
   handle(IPC.captureAttachToAi, (e, id: number) => {
-    if (isIncognito(e.sender)) throw new Error('시크릿 창에서는 AI를 사용할 수 없습니다.')
+    if (isIncognito(e.sender)) throw new Error(t('error.aiIncognito'))
     const attachment = attachImage(pendingCapture(e.sender, id).png)
     captureState(e.sender).captures.delete(id)
     return attachment
@@ -338,10 +339,10 @@ function showTabMenu(sender: Electron.WebContents, id: number, x: number, y: num
   const manager = tabs
   return new Promise((resolve) => {
     Menu.buildFromTemplate([
-      { label: tab.pinned ? '탭 고정 해제' : '탭 고정', click: () => manager.setPinned(id, !tab.pinned) },
+      { label: tab.pinned ? t('tabMenu.unpin') : t('tabMenu.pin'), click: () => manager.setPinned(id, !tab.pinned) },
       { type: 'separator' },
       {
-        label: '탭 닫기',
+        label: t('tabMenu.close'),
         // Unpin first: pinned tabs don't close by accident.
         enabled: !tab.pinned,
         click: () => {
@@ -393,15 +394,15 @@ function showBookmarkMenu(
   if (!win || !store || (id && !node)) return Promise.resolve(null)
   return new Promise((resolve) => {
     let result: BookmarkMenuAction = null
-    const newFolder: MenuItemConstructorOptions = { label: '새 폴더...', click: () => (result = 'new-folder') }
-    const rename: MenuItemConstructorOptions = { label: '이름 바꾸기...', click: () => (result = 'rename') }
+    const newFolder: MenuItemConstructorOptions = { label: t('bookmarkMenu.newFolder'), click: () => (result = 'new-folder') }
+    const rename: MenuItemConstructorOptions = { label: t('bookmarkMenu.rename'), click: () => (result = 'rename') }
     let template: MenuItemConstructorOptions[]
     if (!node) {
       template = [newFolder]
     } else if (isBookmarkFolder(node)) {
       template = [
         rename,
-        { label: '삭제...', click: () => void deleteFolder(win, node.id) },
+        { label: t('bookmarkMenu.deleteFolder'), click: () => void deleteFolder(win, node.id) },
         { type: 'separator' },
         newFolder
       ]
@@ -410,7 +411,7 @@ function showBookmarkMenu(
       const moveTo: MenuItemConstructorOptions[] = [
         ...(node.folderId
           ? [
-              { label: '폴더에서 꺼내기 (북마크 바)', click: () => store.move(node.id, null, null) },
+              { label: t('bookmarkMenu.moveOutOfFolder'), click: () => store.move(node.id, null, null) },
               ...(folders.length > 1 ? [{ type: 'separator' as const }] : [])
             ]
           : []),
@@ -419,15 +420,15 @@ function showBookmarkMenu(
           .map((f) => ({ label: f.title, click: () => store.move(node.id, f.id, null) }))
       ]
       template = [
-        { label: '열기', click: () => tabs?.activeTabId != null && tabs.navigate(tabs.activeTabId, node.url) },
-        { label: '새 탭에서 열기', click: () => tabs?.create(node.url) },
+        { label: t('bookmarkMenu.open'), click: () => tabs?.activeTabId != null && tabs.navigate(tabs.activeTabId, node.url) },
+        { label: t('bookmarkMenu.openInNewTab'), click: () => tabs?.create(node.url) },
         { type: 'separator' },
         rename,
         {
-          label: '폴더로 이동',
-          submenu: moveTo.length > 0 ? moveTo : [{ label: '폴더가 없습니다', enabled: false }]
+          label: t('bookmarkMenu.moveToFolder'),
+          submenu: moveTo.length > 0 ? moveTo : [{ label: t('bookmarkMenu.noFolders'), enabled: false }]
         },
-        { label: '삭제', click: () => store.remove(node.id) },
+        { label: t('bookmarkMenu.delete'), click: () => store.remove(node.id) },
         { type: 'separator' },
         newFolder
       ]
@@ -450,9 +451,9 @@ async function deleteFolder(win: BrowserWindow, id: string): Promise<void> {
   if (count === 0) return bookmarks.removeFolder(id, false)
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
-    message: `'${folder.title}' 폴더를 삭제할까요?`,
-    detail: `폴더 안에 북마크 ${count}개가 있습니다. 폴더만 삭제하면 북마크는 북마크 바로 돌아옵니다.`,
-    buttons: ['폴더만 삭제', '북마크까지 삭제', '취소'],
+    message: t('bookmarkFolder.deleteQuestion', { title: folder.title }),
+    detail: t('bookmarkFolder.deleteDetail', { count }),
+    buttons: [t('bookmarkFolder.deleteFolderOnly'), t('bookmarkFolder.deleteWithBookmarks'), t('common.cancel')],
     defaultId: 0,
     cancelId: 2,
     noLink: true
@@ -481,7 +482,7 @@ function captureState(sender: WebContents): CaptureState {
 
 function pendingCapture(sender: WebContents, id: number): Capture {
   const capture = captureState(sender).captures.get(id)
-  if (!capture) throw new Error('캡처를 찾을 수 없습니다.')
+  if (!capture) throw new Error(t('error.captureNotFound'))
   return capture
 }
 
@@ -506,8 +507,8 @@ function showCaptureMenu(sender: Electron.WebContents, x: number, y: number): Pr
       }, reject)
     }
     Menu.buildFromTemplate([
-      { label: '보이는 영역 캡처', click: run('visible') },
-      { label: '전체 페이지 캡처', click: run('full') }
+      { label: t('captureMenu.visible'), click: run('visible') },
+      { label: t('captureMenu.full'), click: run('full') }
     ]).popup({
       window: win,
       x: Math.round(x),
@@ -522,7 +523,14 @@ app.whenReady().then(() => {
   bookmarks = new BookmarkStore((list) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.bookmarksChanged, list)
   })
-  buildAppMenu({ getTabs: (win) => tabsFor(win?.webContents), createWindow, toggleBookmark })
+  registerI18nIpc()
+  const menuDeps = { getTabs: (win: BrowserWindow | undefined) => tabsFor(win?.webContents), createWindow, toggleBookmark }
+  buildAppMenu(menuDeps)
+  // The app menu is built from the current language's labels, so a change rebuilds it in place.
+  onLanguageChange(() => {
+    buildAppMenu(menuDeps)
+    for (const tabs of windowTabs.values()) tabs.refreshState()
+  })
   registerThemeIpc()
   registerModelIpc()
   registerIpc()

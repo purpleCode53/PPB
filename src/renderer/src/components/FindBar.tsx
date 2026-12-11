@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FindResult } from '@shared/types'
+import { useT } from '../i18n'
 
 interface Props {
   /** Bumped by Cmd+F so an already-open bar refocuses and reselects its text. */
@@ -11,6 +12,7 @@ interface Props {
 
 /** Chrome-style find-in-page bar (Cmd+F). Lives in the layout, above the page view. */
 export function FindBar({ focusToken, step, onClose }: Props): React.JSX.Element {
+  const t = useT()
   const api = window.browser.find
   const [text, setText] = useState(lastQuery)
   const [result, setResult] = useState<FindResult | null>(null)
@@ -52,17 +54,17 @@ export function FindBar({ focusToken, step, onClose }: Props): React.JSX.Element
           if (e.key === 'Escape') close()
           else if (e.key === 'Enter' && text) api.start(text, !e.shiftKey, false)
         }}
-        placeholder="페이지에서 찾기"
+        placeholder={t('find.placeholder')}
         spellCheck={false}
       />
       <span className="find-count">{text && result ? `${result.activeMatchOrdinal}/${result.matches}` : ''}</span>
-      <button disabled={!text} onClick={() => api.start(text, false, false)} aria-label="이전 결과" title="이전 (⇧⌘G)">
+      <button disabled={!text} onClick={() => api.start(text, false, false)} aria-label={t('find.previous')} title={t('find.previousTitle')}>
         ⌃
       </button>
-      <button disabled={!text} onClick={() => api.start(text, true, false)} aria-label="다음 결과" title="다음 (⌘G)">
+      <button disabled={!text} onClick={() => api.start(text, true, false)} aria-label={t('find.next')} title={t('find.nextTitle')}>
         ⌄
       </button>
-      <button onClick={close} aria-label="찾기 닫기" title="닫기 (Esc)">
+      <button onClick={close} aria-label={t('find.close')} title={t('overview.closeTitle')}>
         ×
       </button>
     </div>

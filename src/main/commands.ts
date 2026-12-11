@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { IPC, type SavedCommand } from '@shared/types'
 import { handle } from './security'
+import { t } from './i18n'
 
 /**
  * Saved AI-panel commands ("/요약" → a prompt the user wrote). Kept in their own file in the OS
@@ -13,10 +14,11 @@ export const MAX_COMMAND_NAME = 30
 export const MAX_COMMAND_PROMPT = 4000
 const MAX_COMMANDS = 200
 
-const DEFAULT_COMMANDS: SavedCommand[] = [
-  { name: '요약', prompt: '이 페이지를 세 줄로 요약해 줘' },
-  { name: '번역', prompt: '이 페이지의 핵심 내용을 한국어로 번역해 줘' },
-  { name: '링크점검', prompt: '이 페이지의 링크를 하나씩 열어 보고 깨진 링크가 있는지 알려 줘' }
+/** Starter commands until the user saves their own list, in the UI language. */
+const defaultCommands = (): SavedCommand[] => [
+  { name: t('commands.defaultSummaryName'), prompt: t('commands.defaultSummaryPrompt') },
+  { name: t('commands.defaultTranslateName'), prompt: t('commands.defaultTranslatePrompt') },
+  { name: t('commands.defaultLinksName'), prompt: t('commands.defaultLinksPrompt') }
 ]
 
 function commandsPath(): string {
@@ -25,20 +27,20 @@ function commandsPath(): string {
 
 /** Checks one list and returns it cleaned up; throws with a message the panel can show. */
 export function validateCommands(input: unknown): SavedCommand[] {
-  if (!Array.isArray(input)) throw new Error('명령 목록 형식이 잘못되었습니다.')
-  if (input.length > MAX_COMMANDS) throw new Error(`명령은 ${MAX_COMMANDS}개까지 저장할 수 있습니다.`)
+  if (!Array.isArray(input)) throw new Error(t('commands.errorFormat'))
+  if (input.length > MAX_COMMANDS) throw new Error(t('commands.errorTooMany', { max: MAX_COMMANDS }))
   const seen = new Set<string>()
   return input.map((item) => {
     const raw = item as Partial<SavedCommand> | null
     const name = String(raw?.name ?? '').trim().replace(/^\/+/, '')
     const prompt = String(raw?.prompt ?? '').trim()
-    if (!name) throw new Error('명령 이름을 입력하세요.')
-    if (/\s/.test(name)) throw new Error(`명령 이름에는 공백을 쓸 수 없습니다: ${name}`)
-    if (name.length > MAX_COMMAND_NAME) throw new Error(`명령 이름은 ${MAX_COMMAND_NAME}자까지입니다: ${name}`)
-    if (!prompt) throw new Error(`/${name} 의 지시문을 입력하세요.`)
-    if (prompt.length > MAX_COMMAND_PROMPT) throw new Error(`/${name} 의 지시문은 ${MAX_COMMAND_PROMPT}자까지입니다.`)
+    if (!name) throw new Error(t('commands.errorNameRequired'))
+    if (/\s/.test(name)) throw new Error(t('commands.errorNameSpace', { name }))
+    if (name.length > MAX_COMMAND_NAME) throw new Error(t('commands.errorNameTooLong', { max: MAX_COMMAND_NAME, name }))
+    if (!prompt) throw new Error(t('commands.errorPromptRequired', { name }))
+    if (prompt.length > MAX_COMMAND_PROMPT) throw new Error(t('commands.errorPromptTooLong', { name, max: MAX_COMMAND_PROMPT }))
     const key = name.toLowerCase()
-    if (seen.has(key)) throw new Error(`이미 있는 명령 이름입니다: /${name}`)
+    if (seen.has(key)) throw new Error(t('commands.errorDuplicate', { name }))
     seen.add(key)
     return { name, prompt }
   })
@@ -46,14 +48,14 @@ export function validateCommands(input: unknown): SavedCommand[] {
 
 export function loadCommands(): SavedCommand[] {
   const path = commandsPath()
-  if (!existsSync(path)) return DEFAULT_COMMANDS.map((c) => ({ ...c }))
+  if (!existsSync(path)) return defaultCommands()
   try {
     const file = JSON.parse(readFileSync(path, 'utf8')) as { commands?: unknown }
     return validateCommands(file.commands ?? [])
   } catch (err) {
     // Keep the broken file for the user to look at; start from the defaults meanwhile.
     console.warn(`[commands] ignoring unreadable ${path}:`, err)
-    return DEFAULT_COMMANDS.map((c) => ({ ...c }))
+    return defaultCommands()
   }
 }
 

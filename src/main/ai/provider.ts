@@ -1,6 +1,7 @@
 import type { AiAgentId, AiEvent, AskResult, ConfirmAnswer, PageContext } from '@shared/types'
 import type { McpStdioServer } from '../automation/playwrightMcp'
 import type { AiImage } from './attachments'
+import { t } from '../i18n'
 
 export type { AiAgentId, AiEvent, AskResult } from '@shared/types'
 
@@ -61,7 +62,8 @@ export interface BrowserAccess {
   reviewTool(agent: AiAgentId, tool: string, input: unknown, options?: ToolReviewOptions): Promise<ToolReview>
 }
 
-export const BUSY = '이전 질문에 대한 답변이 아직 진행 중입니다.'
+/** The error for a question asked while the previous answer is still running. */
+export const busyMessage = (): string => t('ai.busy')
 
 /** Tool names as the UI shows them: `mcp__browser__browser_click` → `browser_click`. */
 export function toolName(name: string): string {

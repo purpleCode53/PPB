@@ -15,7 +15,9 @@ import { useSlashCommands } from './SlashCommands'
 import { AttachmentChips, AttachmentThumb } from './AiAttachments'
 import { ConfirmCard, useConfirmations } from './ConfirmCard'
 import { ModelSelect, useAiModels } from './AiModelPicker'
-import { MODEL_TEXT, modelLabel } from '@shared/aiModels'
+import { modelLabel } from '@shared/aiModels'
+import type { MessageKey } from '@shared/i18n'
+import { t, useLanguage, useT } from '../i18n'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
@@ -35,14 +37,16 @@ type Message =
 
 type Histories = Partial<Record<AiAgentId, Message[]>>
 
-const SUGGESTIONS = ['이 페이지 핵심만 요약해 줘', '이 페이지에서 깨진 링크 찾아 줘', '이 페이지의 폼을 테스트해 줘']
-const MULTI_SUGGESTIONS = ['선택한 탭들을 표로 비교해 줘', '탭마다 핵심을 한 줄씩 요약해 줘', '공통점과 차이점을 정리해 줘']
+/** Starter questions; sent as the user's own words, so they are in the UI language. */
+const SUGGESTIONS: MessageKey[] = ['ai.suggestSummary', 'ai.suggestBrokenLinks', 'ai.suggestTestForms']
+const MULTI_SUGGESTIONS: MessageKey[] = ['ai.suggestCompareTable', 'ai.suggestOneLineEach', 'ai.suggestCommonDiff']
 
 /** Shown on a chip whose tab is still loading: its text may not make it in (only URL and title go). */
 function LoadingMark(): React.JSX.Element {
+  const t = useT()
   return (
-    <span className="chip-loading" title="로딩 중: 2.5초 안에 읽지 못하면 주소와 제목만 보냅니다">
-      로딩 중
+    <span className="chip-loading" title={t('ai.loadingTitle')}>
+      {t('ai.loading')}
     </span>
   )
 }
@@ -97,32 +101,37 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 function toolLabel(name: string, input: unknown): string {
   const a = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const el = str(a.element)
-  const labels: Record<string, string> = {
-    browser_snapshot: '페이지 읽기',
-    browser_navigate: `이동 · ${str(a.url)}`,
-    browser_navigate_back: '뒤로 가기',
-    browser_click: `클릭 · ${el}`,
-    browser_hover: `마우스 올리기 · ${el}`,
-    browser_type: `입력 · ${el}${a.text !== undefined ? ` ← "${str(a.text)}"` : ''}`,
-    browser_fill_form: '폼 입력',
-    browser_select_option: `선택 · ${el}`,
-    browser_press_key: `키 누르기 · ${str(a.key)}`,
-    browser_wait_for: `기다리기${a.text ? ` · "${str(a.text)}"` : ''}`,
-    browser_take_screenshot: '스크린샷',
-    browser_tabs: `탭 · ${str(a.action)}`,
-    browser_console_messages: '콘솔 확인',
-    browser_network_requests: '네트워크 요청 확인',
-    browser_evaluate: '스크립트 실행',
-    browser_handle_dialog: '대화상자 처리',
-    browser_file_upload: '파일 업로드',
-    browser_drag: `끌어 놓기 · ${str(a.startElement)} → ${str(a.endElement)}`,
-    browser_resize: `창 크기 · ${String(a.width ?? '')}×${String(a.height ?? '')}`,
-    browser_close: '페이지 닫기'
+  const label = (): string | null => {
+    switch (name) {
+      case 'browser_snapshot': return t('tool.snapshot')
+      case 'browser_navigate': return t('tool.navigate', { url: str(a.url) })
+      case 'browser_navigate_back': return t('tool.navigateBack')
+      case 'browser_click': return t('tool.click', { element: el })
+      case 'browser_hover': return t('tool.hover', { element: el })
+      case 'browser_type':
+        return a.text !== undefined ? t('tool.typeText', { element: el, text: str(a.text) }) : t('tool.type', { element: el })
+      case 'browser_fill_form': return t('tool.fillForm')
+      case 'browser_select_option': return t('tool.select', { element: el })
+      case 'browser_press_key': return t('tool.pressKey', { key: str(a.key) })
+      case 'browser_wait_for': return a.text ? t('tool.waitText', { text: str(a.text) }) : t('tool.wait')
+      case 'browser_take_screenshot': return t('tool.screenshot')
+      case 'browser_tabs': return t('tool.tabs', { action: str(a.action) })
+      case 'browser_console_messages': return t('tool.console')
+      case 'browser_network_requests': return t('tool.network')
+      case 'browser_evaluate': return t('tool.evaluate')
+      case 'browser_handle_dialog': return t('tool.dialog')
+      case 'browser_file_upload': return t('tool.upload')
+      case 'browser_drag': return t('tool.drag', { from: str(a.startElement), to: str(a.endElement) })
+      case 'browser_resize': return t('tool.resize', { width: String(a.width ?? ''), height: String(a.height ?? '') })
+      case 'browser_close': return t('tool.close')
+      default: return null
+    }
   }
-  return (labels[name] ?? name).replace(/ · $/, '')
+  return (label() ?? name).replace(/ · $/, '')
 }
 
 function ToolRow({ block }: { block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
+  const t = useT()
   const icon = block.status === 'running' ? <span className="spinner small" /> : block.status === 'done' ? '✓' : '✕'
   const input = block.input && typeof block.input === 'object' && Object.keys(block.input).length ? block.input : null
   return (
@@ -141,6 +150,7 @@ function ToolRow({ block }: { block: Extract<Block, { kind: 'tool' }> }): React.
 }
 
 function AssistantTurn({ message }: { message: Extract<Message, { role: 'assistant' }> }): React.JSX.Element {
+  const t = useT()
   const working = message.status === 'working'
   const lastBlock = message.blocks[message.blocks.length - 1]
   return (
@@ -150,7 +160,7 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
           <Markdown key={i} text={b.text} />
         ) : b.kind === 'thinking' ? (
           <details key={i} className="thinking">
-            <summary>생각</summary>
+            <summary>{t('ai.thinking')}</summary>
             <Markdown text={b.text} />
           </details>
         ) : b.kind === 'notice' ? (
@@ -161,7 +171,7 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
           <div key={i} className={`site-row${b.known ? '' : ' new'}`} title={b.url}>
             <span className="tool-icon">↪</span>
             <span className="tool-label">
-              {b.known ? '사이트' : '새 사이트'} · {b.origin}
+              {b.known ? t('ai.site') : t('ai.newSite')} · {b.origin}
             </span>
           </div>
         ) : (
@@ -171,12 +181,12 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
       {working && (!lastBlock || lastBlock.kind !== 'text') && (
         <div className="turn-status">
           <span className="spinner small" />
-          {lastBlock?.kind === 'tool' && lastBlock.status === 'running' ? '브라우저 조작 중…' : '생각 중…'}
+          {lastBlock?.kind === 'tool' && lastBlock.status === 'running' ? t('ai.drivingBrowser') : t('ai.thinkingNow')}
         </div>
       )}
-      {message.status === 'stopped' && <div className="turn-status">중단됨</div>}
+      {message.status === 'stopped' && <div className="turn-status">{t('ai.stopped')}</div>}
       {message.status === 'taken-over' && (
-        <div className="turn-status">멈춤 · 에이전트가 브라우저를 놓았습니다. 탭을 직접 조작할 수 있습니다.</div>
+        <div className="turn-status">{t('ai.takenOver')}</div>
       )}
     </div>
   )
@@ -207,6 +217,7 @@ export function AiSidebar({
   takeOverToken = 0,
   onBusyChange
 }: SidebarProps): React.JSX.Element {
+  const t = useT()
   const [agents, setAgents] = useState<AiAgentInfo[]>([])
   const [agentId, setAgentId] = useState<AiAgentId>('claude')
   /** Each agent keeps its own conversation (in the panel and in the main process). */
@@ -302,6 +313,14 @@ export function AiSidebar({
     inputRef.current?.focus()
   }, [])
 
+  // Setup hints come from the main process in the UI language: fetch them again when it changes.
+  const language = useLanguage()
+  const firstLanguage = useRef(language)
+  useEffect(() => {
+    if (language === firstLanguage.current) return
+    void window.browser.ai.agents().then(({ agents }) => setAgents(agents))
+  }, [language])
+
   // Page translation follows the agent picked here.
   useEffect(() => window.translate.setAgent(agentId), [agentId])
 
@@ -375,7 +394,7 @@ export function AiSidebar({
         text: question,
         pages: sent.length ? sent.map((t) => ({ title: t.title, url: t.url })) : undefined,
         images: images.length ? images.map((a) => a.thumbnail) : undefined,
-        model: modelLabel(models?.[id])
+        model: modelLabel(models?.[id], t('model.default'))
       },
       { role: 'assistant', blocks: [], status: 'working' }
     ])
@@ -431,18 +450,18 @@ export function AiSidebar({
 
   const placeholder =
     current && !current.available
-      ? `${current.label} CLI가 필요합니다`
-      : `${current?.label ?? 'AI'}에게 묻거나 시킬 일`
+      ? t('ai.needsCli', { agent: current.label })
+      : t('ai.placeholder', { agent: current?.label ?? 'AI' })
 
   return (
     <aside className="sidebar">
       <header>
         {dockControl}
-        <button className="sidebar-commands" onClick={slash.openManager} title="저장된 / 명령 관리">
-          / 명령
+        <button className="sidebar-commands" onClick={slash.openManager} title={t('ai.commandsTitle')}>
+          {t('ai.commands')}
         </button>
-        <button className="sidebar-new" onClick={() => void newChat()} title="새 대화 (모든 에이전트)">
-          새 대화
+        <button className="sidebar-new" onClick={() => void newChat()} title={t('ai.newChatTitle')}>
+          {t('ai.newChat')}
         </button>
       </header>
 
@@ -459,18 +478,17 @@ export function AiSidebar({
             <div className="empty">
               {current && !current.available ? (
                 <p className="hint">
-                  {current.label} CLI를 찾지 못했습니다. {current.setupHint}
+                  {t('ai.cliNotFound', { agent: current.label, hint: current.setupHint })}
                 </p>
               ) : (
                 <>
                   <p className="hint">
-                    지금 보는 페이지에 대해 묻거나 탭에서 할 일을 시켜 보세요. 필요하면 {current?.label ?? 'AI'}가
-                    브라우저를 직접 클릭·입력하며 확인합니다.
+                    {t('ai.emptyHint', { agent: current?.label ?? 'AI' })}
                   </p>
                   <div className="suggestions">
-                    {(sentCount > 1 ? MULTI_SUGGESTIONS : SUGGESTIONS).map((s) => (
-                      <button key={s} onClick={() => void send(s)} disabled={sentCount === 0}>
-                        {s}
+                    {(sentCount > 1 ? MULTI_SUGGESTIONS : SUGGESTIONS).map((key) => (
+                      <button key={key} onClick={() => void send(t(key))} disabled={sentCount === 0}>
+                        {t(key)}
                       </button>
                     ))}
                   </div>
@@ -481,7 +499,7 @@ export function AiSidebar({
           {messages.map((m, i) =>
             m.role === 'user' ? (
               <Fragment key={i}>
-                {modelChanged(messages, i) && <div className="model-change">{MODEL_TEXT.changedInChat(m.model ?? '')}</div>}
+                {modelChanged(messages, i) && <div className="model-change">{t('model.changedInChat', { model: m.model ?? '' })}</div>}
                 <div className="msg user">
                   {m.pages?.map((p, j) => (
                     <div key={j} className="msg-page" title={p.url}>
@@ -491,7 +509,7 @@ export function AiSidebar({
                   {m.images && (
                     <div className="msg-images">
                       {m.images.map((png, j) => (
-                        <AttachmentThumb key={j} png={png} alt="첨부한 캡처" />
+                        <AttachmentThumb key={j} png={png} alt={t('ai.attachedCapture')} />
                       ))}
                     </div>
                   )}
@@ -506,7 +524,7 @@ export function AiSidebar({
                 {i === messages.length - 1 && models?.[agentId].model && !models[agentId].lockedByEnv && !pending && (
                   <div className="msg-actions">
                     <button type="button" onClick={() => void window.browser.aiModels.set(agentId, null)}>
-                      {MODEL_TEXT.revert}
+                      {t('model.revert')}
                     </button>
                   </div>
                 )}
@@ -533,9 +551,9 @@ export function AiSidebar({
       >
         {busyLabel && (
           <div className="agent-driving">
-            <span>{busyLabel}가 답변 중 · 브라우저를 조작할 수 있습니다</span>
-            <button type="button" onClick={takeOver} title="에이전트를 바로 멈추고 브라우저를 직접 조작합니다 (■ 중단과 달리 브라우저 연결도 끊음)">
-              멈추고 직접 하기
+            <span>{t('ai.answering', { agent: busyLabel })}</span>
+            <button type="button" onClick={takeOver} title={t('ai.takeOverTitle')}>
+              {t('ai.takeOver')}
             </button>
           </div>
         )}
@@ -547,8 +565,8 @@ export function AiSidebar({
               onClick={() => setIncludePage((v) => !v)}
               title={
                 includePage
-                  ? '지금 보는 탭의 내용과 선택한 텍스트를 함께 보냅니다 (클릭하면 빼기)'
-                  : '지금 보는 탭 없이 질문합니다 (클릭하면 포함)'
+                  ? t('ai.chipIncluded')
+                  : t('ai.chipExcluded')
               }
             >
               <ChipIcon tab={tab} />
@@ -557,17 +575,17 @@ export function AiSidebar({
               <span className="chip-x">{includePage ? '×' : '+'}</span>
             </button>
           )}
-          {extras.map((t) => (
+          {extras.map((extra) => (
             <button
-              key={t.id}
+              key={extra.id}
               type="button"
               className="context-chip added"
-              onClick={() => removeTab(t.id)}
-              title={`${t.title || t.url} — 함께 보내는 탭 (클릭하면 빼기)`}
+              onClick={() => removeTab(extra.id)}
+              title={t('ai.chipAdded', { title: extra.title || extra.url })}
             >
-              <ChipIcon tab={t} />
-              <span className="chip-title">{t.title || t.url}</span>
-              {t.isLoading && <LoadingMark />}
+              <ChipIcon tab={extra} />
+              <span className="chip-title">{extra.title || extra.url}</span>
+              {extra.isLoading && <LoadingMark />}
               <span className="chip-x">×</span>
             </button>
           ))}
@@ -579,29 +597,29 @@ export function AiSidebar({
                 onClick={() => setPickerOpen((v) => !v)}
                 aria-haspopup="listbox"
                 aria-expanded={pickerOpen}
-                title={`다른 탭도 함께 보내기 (최대 ${MAX_ASK_TABS}개)`}
+                title={t('ai.addTabTitle', { max: MAX_ASK_TABS })}
               >
-                + 탭
+                {t('ai.addTab')}
               </button>
               {pickerOpen && (
-                <div className="tab-picker" role="listbox" aria-label="함께 보낼 탭">
+                <div className="tab-picker" role="listbox" aria-label={t('ai.tabPicker')}>
                   {pickable.length === 0 || !canAdd ? (
                     <div className="tab-picker-empty">
-                      {canAdd ? '추가할 다른 탭이 없습니다' : `한 번에 ${MAX_ASK_TABS}개 탭까지 보낼 수 있습니다`}
+                      {canAdd ? t('ai.noOtherTabs') : t('ai.maxTabs', { max: MAX_ASK_TABS })}
                     </div>
                   ) : (
-                    pickable.map((t) => (
+                    pickable.map((option) => (
                       <button
-                        key={t.id}
+                        key={option.id}
                         type="button"
                         role="option"
                         aria-selected={false}
                         className="tab-picker-item"
-                        onClick={() => addTab(t.id)}
-                        title={t.url}
+                        onClick={() => addTab(option.id)}
+                        title={option.url}
                       >
-                        <ChipIcon tab={t} />
-                        <span className="chip-title">{t.title || t.url}</span>
+                        <ChipIcon tab={option} />
+                        <span className="chip-title">{option.title || option.url}</span>
                       </button>
                     ))
                   )}
@@ -611,7 +629,7 @@ export function AiSidebar({
           )}
         </div>
         <div className="composer-controls">
-          <div className="agent-tabs" role="tablist" aria-label="AI 에이전트">
+          <div className="agent-tabs" role="tablist" aria-label={t('ai.agents')}>
             {agents.map((a) => (
               <button
                 key={a.id}
@@ -620,7 +638,7 @@ export function AiSidebar({
                 aria-selected={a.id === agentId}
                 disabled={pending && a.id !== agentId}
                 onClick={() => setAgentId(a.id)}
-                title={a.available ? `${a.label} CLI (내 로그인으로 실행)` : `${a.label} CLI 미설치 — ${a.setupHint}`}
+                title={a.available ? t('ai.agentAvailable', { agent: a.label }) : t('ai.agentMissing', { agent: a.label, hint: a.setupHint })}
               >
                 <span className={`agent-dot${a.available ? ' ok' : ''}`} />
                 {a.label}
@@ -631,7 +649,7 @@ export function AiSidebar({
           <AttachmentChips
             attachments={attachments}
             onRemove={removeAttachment}
-            unsupported={imagesBlocked ? `${current?.label}는 이미지를 받을 수 없습니다. 다른 에이전트를 고르거나 첨부를 빼 주세요.` : undefined}
+            unsupported={imagesBlocked ? t('ai.imagesUnsupported', { agent: current?.label ?? '' }) : undefined}
           />
         </div>
         <div className="composer-box">
@@ -654,7 +672,7 @@ export function AiSidebar({
             rows={2}
           />
           {pending ? (
-            <button type="button" className="composer-send stop" onClick={stop} title="중단 (Esc)" aria-label="중단">
+            <button type="button" className="composer-send stop" onClick={stop} title={t('ai.stopTitle')} aria-label={t('ai.stop')}>
               ■
             </button>
           ) : (
@@ -662,8 +680,8 @@ export function AiSidebar({
               type="submit"
               className="composer-send"
               disabled={!input.trim() || imagesBlocked}
-              title="보내기 (Enter)"
-              aria-label="보내기"
+              title={t('ai.sendTitle')}
+              aria-label={t('ai.send')}
             >
               ↑
             </button>

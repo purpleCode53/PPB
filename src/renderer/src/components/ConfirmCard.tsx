@@ -1,21 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ConfirmRequest, RiskKind } from '@shared/types'
 import './ConfirmCard.css'
+import type { MessageKey } from '@shared/i18n'
+import { useT } from '../i18n'
 
-const KIND: Record<RiskKind, string> = {
-  payment: '결제·구매',
-  send: '메시지·글 전송',
-  login: '로그인',
-  password: '비밀번호 입력',
-  submit: '폼 제출',
-  delete: '삭제·해지',
-  upload: '파일 업로드',
-  download: '파일 다운로드',
-  dialog: '확인 대화상자',
-  frame: '다른 사이트 프레임',
-  script: '스크립트 실행',
-  navigate: '새 사이트로 이동'
-}
+const kindKey = (kind: RiskKind): MessageKey => `confirmKind.${kind}`
 
 const AGENT: Record<string, string> = { claude: 'Claude', codex: 'Codex' }
 
@@ -46,6 +35,7 @@ export function ConfirmCard({
   onDone: () => void
   onTakeOver: () => void
 }): React.JSX.Element {
+  const t = useT()
   const [denying, setDenying] = useState(false)
   const [reason, setReason] = useState('')
   const reasonRef = useRef<HTMLInputElement>(null)
@@ -64,30 +54,30 @@ export function ConfirmCard({
 
   const agent = AGENT[request.agent] ?? request.agent
   return (
-    <div className={`confirm-card kind-${request.kind}`} role="alertdialog" aria-label="에이전트 동작 확인">
+    <div className={`confirm-card kind-${request.kind}`} role="alertdialog" aria-label={t('confirm.label')}>
       <div className="confirm-head">
-        <span className="confirm-badge">{KIND[request.kind]}</span>
-        <span>{agent}가 진행하기 전에 확인이 필요합니다</span>
+        <span className="confirm-badge">{t(kindKey(request.kind))}</span>
+        <span>{t('confirm.needed', { agent })}</span>
       </div>
       <div className="confirm-title">{request.title}</div>
       <dl className="confirm-facts">
         {request.origin && (
           <>
-            <dt>사이트</dt>
+            <dt>{t('confirm.site')}</dt>
             <dd>{request.origin}</dd>
           </>
         )}
         {request.target && request.target !== request.origin && (
           <>
-            <dt>보내는 곳</dt>
+            <dt>{t('confirm.target')}</dt>
             <dd className="confirm-target">{request.target}</dd>
           </>
         )}
-        <dt>판단 근거</dt>
+        <dt>{t('confirm.reason')}</dt>
         <dd>{request.reason}</dd>
         {request.tool && (
           <>
-            <dt>도구</dt>
+            <dt>{t('confirm.tool')}</dt>
             <dd className="confirm-tool">{request.tool}</dd>
           </>
         )}
@@ -105,23 +95,23 @@ export function ConfirmCard({
             ref={reasonRef}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="거부 사유 (선택, 에이전트에게 전달)"
+            placeholder={t('confirm.denyPlaceholder')}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setDenying(false)
             }}
           />
-          <button type="submit" className="confirm-no">거부</button>
+          <button type="submit" className="confirm-no">{t('confirm.deny')}</button>
         </form>
       ) : (
         <div className="confirm-actions">
           <button className="confirm-yes" onClick={() => answer(true)}>
-            허용
+            {t('confirm.allow')}
           </button>
           <button className="confirm-no" onClick={() => setDenying(true)}>
-            거부…
+            {t('confirm.denyEllipsis')}
           </button>
-          <button className="confirm-takeover" onClick={onTakeOver} title="에이전트를 바로 멈추고 이 탭을 직접 조작합니다">
-            멈추고 직접 하기
+          <button className="confirm-takeover" onClick={onTakeOver} title={t('confirm.takeOverTitle')}>
+            {t('confirm.takeOver')}
           </button>
         </div>
       )}

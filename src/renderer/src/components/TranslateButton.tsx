@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { TabInfo } from '@shared/types'
-import { TRANSLATE_LANGUAGES, type TranslatePrefs, type TranslateTabState } from '@shared/translate'
+import { isTranslateLanguage, translateLanguageKey, type TranslatePrefs, type TranslateTabState } from '@shared/translate'
+import { t, useT } from '../i18n'
 import './TranslateButton.css'
 
-const languageLabel = (code?: string): string => TRANSLATE_LANGUAGES.find((l) => l.code === code)?.label ?? code ?? ''
+const languageLabel = (code?: string): string => (isTranslateLanguage(code) ? t(translateLanguageKey(code)) : (code ?? ''))
 
 /** How long a failure stays next to the button. */
 const ERROR_MS = 10_000
@@ -14,6 +15,7 @@ const ERROR_MS = 10_000
  * 원문 보기. ▾ opens the native menu: translate again, target language.
  */
 export function TranslateButton({ tab }: { tab: TabInfo | null }): React.JSX.Element | null {
+  const t = useT()
   const [states, setStates] = useState<Record<number, TranslateTabState>>({})
   const [prefs, setPrefs] = useState<TranslatePrefs | null>(null)
   const [shownError, setShownError] = useState<string | null>(null)
@@ -59,35 +61,40 @@ export function TranslateButton({ tab }: { tab: TabInfo | null }): React.JSX.Ele
     void api.showMenu(tabId, r.left, r.bottom + 4)
   }
   const notes: string[] = []
-  if (status === 'translated' && state.partial) notes.push('페이지가 길어 앞부분만 번역했습니다')
-  if (status === 'translated' && state.failedPieces) notes.push(`${state.failedPieces}개 문장은 번역하지 못해 원문으로 남았습니다`)
+  if (status === 'translated' && state.partial) notes.push(t('translateButton.partialNote'))
+  if (status === 'translated' && state.failedPieces) notes.push(t('translateButton.failedNote', { count: state.failedPieces }))
 
   return (
-    <div className="translate" role="group" aria-label="페이지 번역">
+    <div className="translate" role="group" aria-label={t('translateButton.group')}>
       {status === 'translating' ? (
         <>
           <span className="translate-progress" aria-live="polite">
-            번역 중 {state.progress ?? 0}%
+            {t('translateButton.progress', { percent: state.progress ?? 0 })}
           </span>
-          <button className="translate-main" onClick={() => void api.cancel(tabId)} title="번역을 멈추고 원문으로 돌아갑니다">
-            취소
+          <button className="translate-main" onClick={() => void api.cancel(tabId)} title={t('translateButton.cancelTitle')}>
+            {t('common.cancel')}
           </button>
         </>
       ) : status === 'translated' ? (
         <button
           className="translate-main on"
           onClick={() => void api.restore(tabId)}
-          title={[`${target}(으)로 번역됨 · 누르면 원문으로 돌아갑니다`, ...notes].join('\n')}
+          title={[t('translateButton.translatedTitle', { language: target }), ...notes].join('\n')}
         >
-          원문 보기{notes.length ? <span className="translate-partial"> · 일부만 번역됨</span> : null}
+          {t('translateButton.showOriginal')}
+          {notes.length ? <span className="translate-partial">{t('translateButton.partial')}</span> : null}
         </button>
       ) : state.offer ? (
         <button
           className="translate-main"
           onClick={() => void api.start(tabId)}
-          title={`이 페이지를 ${target}(으)로 번역${state.pageLang ? ` (감지된 언어: ${state.pageLang})` : ''}`}
+          title={
+            state.pageLang
+              ? t('translateButton.offerTitleDetected', { language: target, detected: state.pageLang })
+              : t('translateButton.offerTitle', { language: target })
+          }
         >
-          번역
+          {t('translateButton.translate')}
         </button>
       ) : null}
       {shownError && (
@@ -95,7 +102,7 @@ export function TranslateButton({ tab }: { tab: TabInfo | null }): React.JSX.Ele
           {shownError}
         </span>
       )}
-      <button className="translate-more" onClick={(e) => openMenu(e.currentTarget)} aria-label="번역 메뉴" title="번역 메뉴 (번역할 언어 등)">
+      <button className="translate-more" onClick={(e) => openMenu(e.currentTarget)} aria-label={t('translateButton.menu')} title={t('translateButton.menuTitle')}>
         ▾
       </button>
     </div>

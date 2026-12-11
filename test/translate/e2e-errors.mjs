@@ -19,7 +19,7 @@ const check = (n, ok, d = '') => console.log(`${ok ? '✅' : '❌'} ${n}${d ? ' 
 async function launch(env = {}) {
   const userData = mkdtempSync(join(tmpdir(), 'ppb-tr-'))
   writeFileSync(join(userData, 'translate.json'), JSON.stringify({ target: 'ko', consented: ['claude'] }))
-  const app = await _electron.launch({ executablePath: require('electron'), args: [join(REPO, 'out/main/index.js'), `--user-data-dir=${userData}`], cwd: REPO, env: { ...process.env, ...env } })
+  const app = await _electron.launch({ executablePath: require('electron'), args: [join(REPO, 'out/main/index.js'), `--user-data-dir=${userData}`], cwd: REPO, env: { ...process.env, PPB_LANGUAGE: 'ko', ...env } })
   const ui = await app.firstWindow()
   await ui.waitForSelector('.toolbar')
   await app.evaluate(({ Menu }) => {
