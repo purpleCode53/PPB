@@ -5,6 +5,7 @@ import { app } from 'electron'
 import type { AiAgentId } from '@shared/types'
 import { TRANSLATE_LANGUAGES, type TranslateLanguage } from '@shared/translate'
 import { loadSettings } from '../settings'
+import { MODEL_TEXT } from '@shared/aiModels'
 import { cliEnv, findCli } from '../ai/findCli'
 
 /**
@@ -81,9 +82,13 @@ export function parseReply(reply: string, texts: string[]): string[] | null {
 export class TranslateError extends Error {}
 
 /** Turns CLI output into a sentence the user can act on. */
-export function explain(agent: AiAgentId, detail: string): string {
+export function explain(agent: AiAgentId, detail: string, model?: string): string {
   const d = detail.toLowerCase()
   const name = agent === 'codex' ? 'Codex' : 'Claude'
+  // Translation runs on the panel's model (ai.<agent>.model); say so when the CLI refuses it.
+  if (/issue with the selected model|model_not_found|modelnotfound|model\b.*\b(not found|not supported|does not exist|not available|no access)/.test(d)) {
+    return MODEL_TEXT.translateUnavailable(name, model || MODEL_TEXT.defaultModel)
+  }
   if (/rate.?limit|usage limit|limit reached|hit your limit|quota|too many requests|\b429\b|credit balance/.test(d)) {
     return `${name} 사용량 한도에 도달했습니다. 한도가 초기화된 뒤 다시 번역하세요.`
   }
@@ -171,14 +176,14 @@ export async function callAgent(agent: AiAgentId, prompt: string, signal: AbortS
     }, CALL_TIMEOUT_MS)
     proc.stdout.on('data', (c: Buffer) => (stdout += c.toString()))
     proc.stderr.on('data', (c: Buffer) => (stderr = (stderr + c.toString()).slice(-4000)))
-    proc.on('error', (err) => finish(new TranslateError(explain(agent, err.message))))
+    proc.on('error', (err) => finish(new TranslateError(explain(agent, err.message, conf.model))))
     proc.on('close', (code) => {
       try {
         const reply = agent === 'codex' ? codexReply(stdout) : claudeReply(stdout)
         if (reply.error || reply.text === null) throw new Error(reply.error || stderr || `exit ${code}`)
         finish(null, reply.text)
       } catch (err) {
-        finish(new TranslateError(explain(agent, err instanceof Error ? err.message : String(err))))
+        finish(new TranslateError(explain(agent, err instanceof Error ? err.message : String(err), conf.model)))
       }
     })
     proc.stdin.on('error', () => {

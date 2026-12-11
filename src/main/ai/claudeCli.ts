@@ -14,6 +14,7 @@ import {
   type ToolReviewer
 } from './provider'
 import type { AiUsageLimit } from '@shared/types'
+import { MODEL_TEXT, isValidModel } from '@shared/aiModels'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import { BLOCKED_PLAYWRIGHT_TOOLS } from '../automation/playwrightMcp'
@@ -21,7 +22,11 @@ import { BLOCKED_PLAYWRIGHT_TOOLS } from '../automation/playwrightMcp'
 export interface CliAgentOptions {
   /** Absolute path to the executable; auto-detected when unset. */
   path?: string
-  model?: string
+  /**
+   * The model the user picked for this agent, read before each message (undefined = the CLI's
+   * default). A change applies from the next message and keeps the conversation.
+   */
+  model: () => string | undefined
   /** Working directory for the CLI process; kept outside the project so nothing is written into the repo. */
   workDir: string
   /** The MCP server that lets the agent operate the browser's tabs. */
@@ -35,7 +40,14 @@ interface Pending {
   reject: (err: Error) => void
   onEvent: (event: AiEvent) => void
   stopped: boolean
+  /** The model this turn runs on ('' = CLI default), for a readable error when the CLI refuses it. */
+  model: string
+  /** The CLI answered with its synthetic "model not found" message. */
+  modelError?: boolean
 }
+
+/** How long the CLI may take to answer a control request (set_model). */
+const CONTROL_TIMEOUT_MS = 10_000
 
 /** How long a stop waits for the CLI to wind the turn down before the process is killed. */
 const STOP_GRACE_MS = 4000
@@ -55,12 +67,18 @@ export class ClaudeCliProvider implements AiProvider {
   private totals = { input: 0, output: 0 }
   /** The model the CLI runs (from its `init` line), to pick its context window from `modelUsage`. */
   private model: string | null = null
+  /** The model PPB asked the running process for ('' = CLI default); compared with the setting each message. */
+  private appliedModel = ''
+  private readonly controls = new Map<string, { resolve: (response: any) => void; timer: NodeJS.Timeout }>()
 
   constructor(private readonly options: CliAgentOptions) {}
 
   async ask({ question, pages, activeTabId, images, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
-    const proc = await this.ensureProcess()
+    const model = checkedModel(this.options.model())
+    let proc = await this.ensureProcess()
+    if (this.pending) throw new Error(BUSY)
+    if (model !== this.appliedModel) proc = await this.switchModel(proc, model, onEvent)
     if (this.pending) throw new Error(BUSY)
     const text = this.turns.build(question, pages, activeTabId)
     // stream-json takes Messages API content: images as base64 blocks before the text.
@@ -71,8 +89,48 @@ export class ClaudeCliProvider implements AiProvider {
         ]
       : text
     return new Promise<AskResult>((resolve, reject) => {
-      this.pending = { resolve, reject, onEvent, stopped: false }
+      this.pending = { resolve, reject, onEvent, stopped: false, model }
       proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n')
+    })
+  }
+
+  /**
+   * A new model for the running conversation: the control protocol's `set_model` changes it in
+   * place, so the conversation goes on (`set_model` without a model goes back to the default).
+   * A CLI without `set_model` gets a new process, i.e. a new conversation, and the panel says so.
+   */
+  private async switchModel(
+    proc: ChildProcessWithoutNullStreams,
+    model: string,
+    onEvent: (event: AiEvent) => void
+  ): Promise<ChildProcessWithoutNullStreams> {
+    const response = await this.control(proc, { subtype: 'set_model', ...(model ? { model } : {}) })
+    if (this.proc !== proc) throw new Error('대화가 초기화되었습니다.')
+    if (response?.subtype === 'success') {
+      this.appliedModel = model
+      return proc
+    }
+    const error = String(response?.error ?? 'no answer')
+    if (response?.error_code === 'not_found' || /not found/i.test(error)) {
+      throw new Error(MODEL_TEXT.unavailable(model || MODEL_TEXT.defaultModel, error))
+    }
+    // This CLI can't switch in place: start over with the new model.
+    console.warn('[claude] set_model failed, restarting:', error)
+    this.reset()
+    onEvent({ type: 'notice', text: MODEL_TEXT.restarted })
+    return this.ensureProcess()
+  }
+
+  /** Sends a control request to the CLI and waits for its control_response (undefined on timeout). */
+  private control(proc: ChildProcessWithoutNullStreams, request: object): Promise<any> {
+    const request_id = `ppb-${this.nextControlId++}`
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.controls.delete(request_id)
+        resolve(undefined)
+      }, CONTROL_TIMEOUT_MS)
+      this.controls.set(request_id, { resolve, timer })
+      proc.stdin.write(JSON.stringify({ type: 'control_request', request_id, request }) + '\n')
     })
   }
 
@@ -147,11 +205,14 @@ export class ClaudeCliProvider implements AiProvider {
       // Already hidden by mcp-filter; denied here too as a second layer.
       '--disallowedTools', ...BLOCKED_PLAYWRIGHT_TOOLS.map((t) => `mcp__browser__${t}`)
     ]
-    if (this.options.model) args.push('--model', this.options.model)
+    // Read once more: the setting may have changed while the browser MCP started.
+    const model = checkedModel(this.options.model())
+    if (model) args.push('--model', model)
 
     mkdirSync(this.options.workDir, { recursive: true })
     const proc = spawnCli(bin, args, { cwd: this.options.workDir, env: cliEnv(bin) })
     this.proc = proc
+    this.appliedModel = model
     this.stderrTail = ''
     this.forgetUsage()
 
@@ -183,6 +244,8 @@ export class ClaudeCliProvider implements AiProvider {
       rate_limit_info?: any
       request_id?: string
       request?: any
+      response?: any
+      error?: string
     }
     try {
       msg = JSON.parse(line)
@@ -192,6 +255,16 @@ export class ClaudeCliProvider implements AiProvider {
     if (msg.type === 'system' && msg.subtype === 'init' && msg.model) this.model = msg.model
     if (msg.type === 'control_request' && msg.request_id) {
       this.answerControl(msg.request_id, msg.request)
+      return
+    }
+    if (msg.type === 'control_response') {
+      const id = msg.response?.request_id
+      const waiting = typeof id === 'string' ? this.controls.get(id) : undefined
+      if (waiting) {
+        this.controls.delete(id)
+        clearTimeout(waiting.timer)
+        waiting.resolve(msg.response)
+      }
       return
     }
     const pending = this.pending
@@ -205,6 +278,9 @@ export class ClaudeCliProvider implements AiProvider {
       const delta = msg.event?.type === 'content_block_delta' ? msg.event.delta : null
       if (delta?.type === 'text_delta') emit({ type: 'text', text: String(delta.text ?? '') })
       else if (delta?.type === 'thinking_delta') emit({ type: 'thinking', text: String(delta.thinking ?? '') })
+    } else if (msg.type === 'assistant' && msg.error === 'model_not_found') {
+      // The CLI's own "issue with the selected model" reply; the result line carries its text.
+      pending.modelError = true
     } else if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
       // The complete assistant message: tool calls arrive here with their full input.
       for (const block of msg.message.content as any[]) {
@@ -223,7 +299,10 @@ export class ClaudeCliProvider implements AiProvider {
       this.pending = null
       if (pending.stopped) pending.resolve({ stopped: true })
       else if (msg.is_error || msg.subtype !== 'success') {
-        pending.reject(new Error(msg.result || msg.errors?.join('\n') || `Claude CLI 오류 (${msg.subtype})`))
+        const detail = msg.result || msg.errors?.join('\n') || `Claude CLI 오류 (${msg.subtype})`
+        pending.reject(
+          new Error(pending.modelError ? MODEL_TEXT.unavailable(pending.model || MODEL_TEXT.defaultModel, detail) : detail)
+        )
       } else pending.resolve({ stopped: false })
     }
   }
@@ -286,6 +365,7 @@ export class ClaudeCliProvider implements AiProvider {
   private onExit(proc: ChildProcessWithoutNullStreams, reason: string): void {
     if (this.proc !== proc) return
     this.proc = null
+    this.dropControls()
     this.turns.forget() // the conversation is gone; resend page context next time
     const pending = this.pending
     this.pending = null
@@ -293,9 +373,19 @@ export class ClaudeCliProvider implements AiProvider {
     else pending?.reject(new Error(reason))
   }
 
+  /** Control requests to a process that is gone get no answer. */
+  private dropControls(): void {
+    for (const [, waiting] of this.controls) {
+      clearTimeout(waiting.timer)
+      waiting.resolve(undefined)
+    }
+    this.controls.clear()
+  }
+
   private kill(): void {
     const proc = this.proc
     this.proc = null
+    this.dropControls()
     if (this.pending) {
       this.pending.reject(new Error('대화가 초기화되었습니다.'))
       this.pending = null
@@ -306,6 +396,13 @@ export class ClaudeCliProvider implements AiProvider {
       proc.kill()
     }
   }
+}
+
+/** The setting as a CLI argument ('' = no `--model`); a value that isn't a model name never reaches the CLI. */
+function checkedModel(model: string | undefined): string {
+  if (!model) return ''
+  if (!isValidModel(model)) throw new Error(MODEL_TEXT.invalid)
+  return model
 }
 
 const CLAUDE_LIMIT_LABELS: Record<string, string> = { five_hour: '5시간', seven_day: '주간' }

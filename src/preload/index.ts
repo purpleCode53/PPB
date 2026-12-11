@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
-  type AiEvent,
+  type AiStreamEvent,
   type BookmarkNode,
   type BrowserApi,
   type ConfirmRequest,
@@ -14,6 +14,7 @@ import { THEME_IPC } from '@shared/theme'
 import { HISTORY_IPC } from '@shared/history'
 import { translateApi } from './translate'
 import { downloadsApi } from './downloads'
+import { aiModelsApi } from './aiModels'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -21,6 +22,8 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
 }
+
+let nextAskId = 0
 
 const api: BrowserApi = {
   theme: {
@@ -64,12 +67,23 @@ const api: BrowserApi = {
   ai: {
     getPageContext: () => ipcRenderer.invoke(IPC.aiPageContext),
     agents: () => ipcRenderer.invoke(IPC.aiAgents),
-    ask: (question, options) => ipcRenderer.invoke(IPC.aiAsk, question, options),
-    onEvent: (listener) => {
-      const handler = (_e: Electron.IpcRendererEvent, event: AiEvent): void => listener(event)
-      ipcRenderer.on(IPC.aiEvent, handler)
-      return () => ipcRenderer.removeListener(IPC.aiEvent, handler)
-    },
+    ask: (question, options) => new Promise((resolve, reject) => {
+      const requestId = ++nextAskId
+      // An invoke reply can arrive before previously sent events. Settle from the stream instead.
+      const stop = listen<AiStreamEvent>(IPC.aiEvent, (event) => {
+        if (event.type !== 'complete' || event.requestId !== requestId) return
+        stop()
+        if ('error' in event) reject(new Error(event.error))
+        else resolve(event.result)
+      })
+      void ipcRenderer.invoke(IPC.aiAsk, requestId, question, options).catch((error) => {
+        stop()
+        reject(error)
+      })
+    }),
+    onEvent: (listener) => listen<AiStreamEvent>(IPC.aiEvent, (event) => {
+      if (event.type !== 'complete') listener(event)
+    }),
     stop: () => ipcRenderer.invoke(IPC.aiStop),
     reset: () => ipcRenderer.invoke(IPC.aiReset),
     takeOver: () => ipcRenderer.invoke(IPC.aiTakeOver),
@@ -115,7 +129,8 @@ const api: BrowserApi = {
     attachToAi: (id) => ipcRenderer.invoke(IPC.captureAttachToAi, id),
     discardAttachment: (id) => ipcRenderer.invoke(IPC.captureDiscardAttachment, id)
   },
-  downloads: downloadsApi
+  downloads: downloadsApi,
+  aiModels: aiModelsApi
 }
 
 contextBridge.exposeInMainWorld('browser', api)
