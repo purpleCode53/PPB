@@ -34,9 +34,6 @@
   padding-inline: 8px;
 }
 
-:is([data-dock='left'], [data-dock='right']) .agent-tabs button {
-  padding-inline: 6px;
-}
 [data-dock='left'] .sidebar { border-right: 1px solid var(--border); }
 [data-dock='right'] .sidebar { border-left: 1px solid var(--border); }
 [data-dock='top'] .sidebar { border-bottom: 1px solid var(--border); }
