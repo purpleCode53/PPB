@@ -78,6 +78,43 @@ async function shot(ui, name) {
   await ui.screenshot({ path: join(output, name) })
 }
 
+const panelLabels = { left: '왼쪽에 두기', top: '위에 두기', right: '오른쪽에 두기' }
+
+async function dockPanel(ui, side) {
+  await ui.getByRole('button', { name: 'AI 패널 위치' }).click()
+  await ui.getByRole('button', { name: panelLabels[side] }).click()
+  await ui.locator(`.main[data-dock="${side}"]`).waitFor()
+}
+
+async function dockDragShot(ui, side, name, fill) {
+  const grip = ui.getByRole('button', { name: 'AI 패널 위치' })
+  const { x, y, width, height } = await grip.boundingBox()
+  const cx = x + width / 2
+  const cy = y + height / 2
+  await ui.mouse.move(cx, cy)
+  await ui.mouse.down()
+  await ui.mouse.move(cx + 8, cy)
+  const target = ui.locator(`.panel-dock-target[data-edge="${side}"]`)
+  try {
+    await target.waitFor()
+    const rect = await target.boundingBox()
+    await ui.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 8 })
+    await ui.locator(`.panel-dock-target[data-edge="${side}"][data-active="true"]`).waitFor()
+    if (fill) {
+      const colors = await target.evaluate((el) => {
+        const { backgroundColor, color } = getComputedStyle(el)
+        return { backgroundColor, color }
+      })
+      assert.deepEqual(colors, { backgroundColor: fill, color: 'rgb(0, 0, 0)' })
+    }
+    await shot(ui, name)
+  } finally {
+    await ui.keyboard.press('Escape')
+    await ui.mouse.up()
+  }
+  await target.waitFor({ state: 'detached' })
+}
+
 async function closeDialog(ui) {
   await ui.keyboard.press('Escape')
   await ui.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -101,6 +138,15 @@ try {
     assert.equal(await ui.evaluate(() => CSS.supports('color', 'contrast-color(#fff)')), true)
     await shot(ui, `${base}-settings.png`)
     await closeDialog(ui)
+    await dockPanel(ui, 'left')
+    await shot(ui, `${base}-panel-left.png`)
+    await dockPanel(ui, 'top')
+    await ui.getByRole('button', { name: 'AI 패널 위치' }).click()
+    await ui.getByRole('button', { name: panelLabels.top }).waitFor()
+    await shot(ui, `${base}-panel-top-menu.png`)
+    await ui.keyboard.press('Escape')
+    await dockDragShot(ui, 'bottom', `${base}-panel-top-drag-bottom.png`)
+    await dockPanel(ui, 'right')
     await pageShot(app, `${base}-new-tab.png`, '/newtab.html', base === 'light' ? 'rgb(255, 255, 255)' : 'rgb(24, 26, 33)')
     await pageShot(app, `${base}-private-page.png`, '/incognito.html', base === 'light' ? 'rgb(36, 38, 49)' : 'rgb(32, 25, 47)')
     await shot(privateUi, `${base}-private-chrome.png`)
@@ -217,13 +263,25 @@ try {
   const toolbar = ui.getByLabel('툴바 배경')
   const toolbarColor = () => ui.locator('.toolbar').evaluate((el) => getComputedStyle(el).backgroundColor)
   const initialToolbar = await toolbarColor()
+  const initialPanel = await ui.locator('.sidebar').evaluate((el) => getComputedStyle(el).backgroundColor)
   await toolbar.fill('#302243')
+  await ui.getByLabel('AI 패널 배경').fill('#263e59')
   await accent.fill('#6edbb4')
   await ui.waitForFunction(() => document.documentElement.style.getPropertyValue('--custom-accent') === '#6edbb4')
   assert.notEqual(await toolbarColor(), initialToolbar)
   await privateUi.waitForFunction(() => document.documentElement.style.getPropertyValue('--custom-accent') === '#6edbb4')
   assert.equal(await privateUi.locator('.toolbar').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(59, 48, 82)')
   await shot(ui, 'dark-custom.png')
+  await closeDialog(ui)
+  await dockPanel(ui, 'top')
+  const panelColor = await ui.locator('.sidebar').evaluate((el) => getComputedStyle(el).backgroundColor)
+  assert.notEqual(panelColor, initialPanel)
+  await ui.getByRole('button', { name: 'AI 패널 위치' }).click()
+  assert.equal(await ui.locator('.panel-dock-menu').evaluate((el) => getComputedStyle(el).backgroundColor), panelColor)
+  await shot(ui, 'dark-custom-panel-top-menu.png')
+  await ui.keyboard.press('Escape')
+  await dockDragShot(ui, 'top', 'dark-custom-panel-top-drag.png', 'rgb(110, 219, 180)')
+  await menu(app, '테마…')
   const basePicker = ui.getByLabel('기본 테마')
   await basePicker.selectOption('light')
   await themeIs(app, [ui, privateUi], 'light')
@@ -237,7 +295,7 @@ try {
   assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), {
     ai: { claude: { model: 'saved-model' } },
     untouched: true,
-    theme: { base: 'dark', colors: { light: { accent: '#623fc3' }, dark: { toolbar: '#302243', accent: '#6edbb4' } } }
+    theme: { base: 'dark', colors: { light: { accent: '#623fc3' }, dark: { toolbar: '#302243', sidebar: '#263e59', accent: '#6edbb4' } } }
   })
   await app.close()
   ;({ app, ui } = await launch())

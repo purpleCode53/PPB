@@ -385,7 +385,7 @@ button {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-elev);
+  background: var(--sidebar);
 }
 
 .sidebar header {

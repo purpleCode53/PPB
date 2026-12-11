@@ -15,7 +15,7 @@
   min-width: 0;
   min-height: 0;
   overflow: clip;
-  background: var(--bg-elev);
+  background: var(--sidebar);
 }
 
 .sidebar-slot.open { flex-basis: var(--panel-size); }
@@ -173,6 +173,10 @@ body[data-panel-resizing='height'], body[data-panel-resizing='height'] * { curso
   background: radial-gradient(circle, currentColor 1px, transparent 1.25px) 0 0 / 4px 4px;
 }
 
+.panel-dock-grip:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
 .panel-dock-grip:hover, .panel-dock-grip[aria-expanded='true'] {
   background: var(--bg-hover);
   color: var(--text);
@@ -190,8 +194,8 @@ body[data-panel-resizing='height'], body[data-panel-resizing='height'] * { curso
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-elev);
-  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.14);
+  background: var(--sidebar);
+  box-shadow: var(--shadow-popover);
 }
 
 :is([data-dock='top'], [data-dock='bottom']) .panel-dock-menu {
@@ -223,13 +227,14 @@ body[data-panel-resizing='height'], body[data-panel-resizing='height'] * { curso
   border: 1px dashed var(--accent);
   border-radius: 8px;
   color: var(--text);
-  background: var(--accent-soft);
+  /* The panel header can sit behind these targets on a horizontal dock. */
+  background: color-mix(in srgb, var(--accent) 12%, var(--sidebar));
   font-weight: 600;
 }
 
 .panel-dock-target[data-active='true'] {
-  background: var(--accent);
-  color: white;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
   border-style: solid;
 }
 
