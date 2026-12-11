@@ -16,6 +16,7 @@ import { MAX_TABS_TEXT, TabManager } from './tabs'
 import { createAiProvider, listAgents, type AiProvider } from './ai'
 import { Automation } from './automation'
 import { registerThemeIpc } from './theme'
+import { registerModelIpc } from './ai/models'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { registerPasswordIpc, setPasswordAutofillBlocked } from './passwords'
@@ -513,6 +514,7 @@ app.whenReady().then(() => {
   })
   buildAppMenu({ getTabs: (win) => tabsFor(win?.webContents), createWindow, toggleBookmark })
   registerThemeIpc()
+  registerModelIpc()
   registerIpc()
   setTabResolver((contents) => {
     for (const tabs of windowTabs.values()) {

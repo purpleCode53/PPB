@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import {
   MAX_ASK_TABS,
   type AiAgentId,
@@ -14,6 +14,8 @@ import { UsageBar } from './UsageBar'
 import { useSlashCommands } from './SlashCommands'
 import { AttachmentChips, AttachmentThumb } from './AiAttachments'
 import { ConfirmCard, useConfirmations } from './ConfirmCard'
+import { ModelSelect, useAiModels } from './AiModelPicker'
+import { MODEL_TEXT, modelLabel } from '@shared/aiModels'
 
 /** One row of an assistant turn, in the order the agent produced them (like Orca's transcript). */
 type Block =
@@ -22,9 +24,12 @@ type Block =
   | { kind: 'tool'; id: string; name: string; input?: unknown; status: 'running' | 'done' | 'failed'; output?: string }
   /** The agent's tab arrived on a site; `known` = one of the user's tabs' sites or an approved one. */
   | { kind: 'site'; origin: string; url: string; known: boolean }
+  /** Something about this answer the user should know (e.g. a new conversation for the new model). */
+  | { kind: 'notice'; text: string }
 
 type Message =
-  | { role: 'user'; text: string; pages?: { title: string; url: string }[]; images?: Uint8Array[] }
+  /** `model`: the model it was sent to, so the transcript shows where the model changed. */
+  | { role: 'user'; text: string; pages?: { title: string; url: string }[]; images?: Uint8Array[]; model?: string }
   | { role: 'assistant'; blocks: Block[]; status: 'working' | 'done' | 'stopped' | 'taken-over' }
   | { role: 'error'; text: string }
 
@@ -68,9 +73,22 @@ function applyEvent(blocks: Block[], ev: AiEvent): Block[] {
       )
     case 'site':
       return [...blocks, { kind: 'site', origin: ev.origin, url: ev.url, known: ev.known }]
+    case 'notice':
+      return [...blocks, { kind: 'notice', text: ev.text }]
     case 'usage':
       return blocks // shown in the usage bar, not the transcript
   }
+}
+
+/** Whether the user message at `index` went to another model than the one before it in this conversation. */
+function modelChanged(messages: Message[], index: number): boolean {
+  const message = messages[index]
+  if (message.role !== 'user' || !message.model) return false
+  for (let i = index - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'user') return !!m.model && m.model !== message.model
+  }
+  return false
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -135,6 +153,10 @@ function AssistantTurn({ message }: { message: Extract<Message, { role: 'assista
             <summary>생각</summary>
             <Markdown text={b.text} />
           </details>
+        ) : b.kind === 'notice' ? (
+          <div key={i} className="turn-status" role="status">
+            {b.text}
+          </div>
         ) : b.kind === 'site' ? (
           <div key={i} className={`site-row${b.known ? '' : ' new'}`} title={b.url}>
             <span className="tool-icon">↪</span>
@@ -209,6 +231,7 @@ export function AiSidebar({
   /** Set by 멈추기, so the stopped turn says the browser is the user's now. */
   const takenOverRef = useRef(false)
   const [confirms, dropConfirm] = useConfirmations()
+  const models = useAiModels()
 
   const slash = useSlashCommands(input, setInput, inputRef)
   const messages = histories[agentId] ?? []
@@ -351,7 +374,8 @@ export function AiSidebar({
         role: 'user',
         text: question,
         pages: sent.length ? sent.map((t) => ({ title: t.title, url: t.url })) : undefined,
-        images: images.length ? images.map((a) => a.thumbnail) : undefined
+        images: images.length ? images.map((a) => a.thumbnail) : undefined,
+        model: modelLabel(models?.[id])
       },
       { role: 'assistant', blocks: [], status: 'working' }
     ])
@@ -456,26 +480,36 @@ export function AiSidebar({
           )}
           {messages.map((m, i) =>
             m.role === 'user' ? (
-              <div key={i} className="msg user">
-                {m.pages?.map((p, j) => (
-                  <div key={j} className="msg-page" title={p.url}>
-                    {p.title || p.url}
-                  </div>
-                ))}
-                {m.images && (
-                  <div className="msg-images">
-                    {m.images.map((png, j) => (
-                      <AttachmentThumb key={j} png={png} alt="첨부한 캡처" />
-                    ))}
-                  </div>
-                )}
-                {m.text}
-              </div>
+              <Fragment key={i}>
+                {modelChanged(messages, i) && <div className="model-change">{MODEL_TEXT.changedInChat(m.model ?? '')}</div>}
+                <div className="msg user">
+                  {m.pages?.map((p, j) => (
+                    <div key={j} className="msg-page" title={p.url}>
+                      {p.title || p.url}
+                    </div>
+                  ))}
+                  {m.images && (
+                    <div className="msg-images">
+                      {m.images.map((png, j) => (
+                        <AttachmentThumb key={j} png={png} alt="첨부한 캡처" />
+                      ))}
+                    </div>
+                  )}
+                  {m.text}
+                </div>
+              </Fragment>
             ) : m.role === 'assistant' ? (
               <AssistantTurn key={i} message={m} />
             ) : (
               <div key={i} className="msg error">
                 {m.text}
+                {i === messages.length - 1 && models?.[agentId].model && !models[agentId].lockedByEnv && !pending && (
+                  <div className="msg-actions">
+                    <button type="button" onClick={() => void window.browser.aiModels.set(agentId, null)}>
+                      {MODEL_TEXT.revert}
+                    </button>
+                  </div>
+                )}
               </div>
             )
           )}
@@ -593,6 +627,7 @@ export function AiSidebar({
               </button>
             ))}
           </div>
+          <ModelSelect agent={agentId} agentLabel={current?.label ?? agentId} state={models?.[agentId]} busy={pendingAgent === agentId} compact />
           <AttachmentChips
             attachments={attachments}
             onRemove={removeAttachment}

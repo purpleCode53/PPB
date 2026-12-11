@@ -5,6 +5,7 @@ import { loadSettings, type CliAgentSettings } from '../settings'
 import { ClaudeCliProvider, type CliAgentOptions } from './claudeCli'
 import { CodexCliProvider } from './codexCli'
 import { findCli } from './findCli'
+import { setAnswering } from './models'
 import { BUSY, type AiProvider, type AskRequest, type AskResult, type BrowserAccess } from './provider'
 
 export type { AiAgentId, AiProvider, BrowserAccess } from './provider'
@@ -89,11 +90,13 @@ class AgentHub implements AiProvider {
     const provider = this.provider(id, settings)
     this.answering.add(id)
     this.browser.setBusy(id, true)
+    setAnswering(id, true)
     try {
       return await provider.ask(request)
     } finally {
       this.answering.delete(id)
       this.browser.setBusy(id, false)
+      setAnswering(id, false)
     }
   }
 
@@ -102,10 +105,11 @@ class AgentHub implements AiProvider {
     if (!provider) {
       const spec = AGENTS.find((a) => a.id === id)
       if (!spec) throw new Error(`알 수 없는 AI 에이전트: ${id}`)
-      const { path, model } = spec.settings(settings)
+      const { path } = spec.settings(settings)
       provider = spec.create({
         path,
-        model,
+        // Read before each message: a model picked mid-conversation applies from the next one.
+        model: () => spec.settings(loadSettings().ai).model,
         // Per-agent folder outside the project; nothing is written into the repo.
         workDir: join(app.getPath('userData'), 'ai-workspace', id),
         browserMcp: () => this.browser.mcp(id),

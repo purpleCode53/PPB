@@ -14,6 +14,7 @@ import { THEME_IPC } from '@shared/theme'
 import { HISTORY_IPC } from '@shared/history'
 import { translateApi } from './translate'
 import { downloadsApi } from './downloads'
+import { aiModelsApi } from './aiModels'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -115,7 +116,8 @@ const api: BrowserApi = {
     attachToAi: (id) => ipcRenderer.invoke(IPC.captureAttachToAi, id),
     discardAttachment: (id) => ipcRenderer.invoke(IPC.captureDiscardAttachment, id)
   },
-  downloads: downloadsApi
+  downloads: downloadsApi,
+  aiModels: aiModelsApi
 }
 
 contextBridge.exposeInMainWorld('browser', api)

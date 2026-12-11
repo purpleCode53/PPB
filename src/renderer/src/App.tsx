@@ -16,6 +16,7 @@ import { SidebarResizer } from './components/SidebarResizer'
 import { PanelDockControl, PanelDockPreview, usePanelDock } from './components/PanelDock'
 import { DownloadBar, DownloadsButton, DownloadsPanel, useDownloads } from './components/Downloads'
 import { ThemeDialog, useTheme } from './ThemeDialog'
+import { AiModelDialog } from './components/AiModelPicker'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
@@ -38,11 +39,13 @@ export function App(): React.JSX.Element {
   const [historyFocus, setHistoryFocus] = useState(0)
   const theme = useTheme()
   const [themeOpen, setThemeOpen] = useState(false)
+  const [modelsOpen, setModelsOpen] = useState(false)
   const [downloadsOpen, setDownloadsOpen] = useState(false)
   const downloads = useDownloads(regularWindow)
   /** The downloads dialog follows the same one-dialog-at-a-time rule as 방문 기록 and 비밀번호 관리자. */
   const openDownloads = useCallback(() => {
     setThemeOpen(false)
+    setModelsOpen(false)
     setPasswordsOpen(false)
     setHistoryOpen(false)
     setDownloadsOpen(true)
@@ -93,23 +96,26 @@ export function App(): React.JSX.Element {
   useEffect(
     () =>
       window.browser.onCommand((command) => {
-        if (command === 'theme') {
+        if (command === 'theme' || command === 'ai-models') {
           setHistoryOpen(false)
           setPasswordsOpen(false)
           setDownloadsOpen(false)
           setOverviewOpen(false)
-          return setThemeOpen(true)
+          setThemeOpen(command === 'theme')
+          return setModelsOpen(command === 'ai-models')
         }
         if (command === 'tab-overview') return setOverviewOpen((open) => !open)
         // One dialog at a time: opening one closes the others, so Esc never closes a hidden one.
         if (command === 'passwords') {
           setThemeOpen(false)
+          setModelsOpen(false)
           setHistoryOpen(false)
           setDownloadsOpen(false)
           return setPasswordsOpen(true)
         }
         if (command === 'history') {
           setThemeOpen(false)
+          setModelsOpen(false)
           setPasswordsOpen(false)
           setDownloadsOpen(false)
           setHistoryOpen(true)
@@ -294,6 +300,7 @@ export function App(): React.JSX.Element {
         )}
       </div>
       {themeOpen && theme && <ThemeDialog theme={theme} onClose={() => setThemeOpen(false)} />}
+      {modelsOpen && <AiModelDialog onClose={() => setModelsOpen(false)} />}
       {preview && (
         <CapturePreview key={preview.id} preview={preview} onClose={closePreview} onAskAi={regularWindow ? askAiAboutCapture : undefined} />
       )}

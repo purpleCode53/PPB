@@ -1,6 +1,7 @@
 import type { BaseTheme, ThemeColor, ThemeSettings } from './theme'
 import type { HistoryApi } from './history'
 import type { DownloadsApi } from './downloads'
+import type { AiModelsApi } from './aiModels'
 
 export interface TabInfo {
   id: number
@@ -113,6 +114,7 @@ export interface FindResult {
 /** Commands the app menu's shortcuts hand to the UI renderer. */
 export type UiCommand =
   | 'theme'
+  | 'ai-models'
   | 'focus-address'
   | 'find'
   | 'find-next'
@@ -209,6 +211,8 @@ export type AiEvent =
   | { type: 'tool-end'; id: string; ok: boolean; output?: string }
   /** The agent's tab arrived on a site (first time this answer); `known` = within the allowed scope. */
   | { type: 'site'; origin: string; url: string; known: boolean }
+  /** Something the user should know about this answer, e.g. the conversation started over for a new model. */
+  | { type: 'notice'; text: string }
 
 /** A plan usage window the CLI reports (e.g. Claude's 5-hour and weekly limits). */
 export interface AiUsageLimit {
@@ -410,6 +414,8 @@ export interface BrowserApi {
   }
   /** Download history (src/main/downloads.ts). */
   downloads: DownloadsApi
+  /** Each AI agent's model (the panel's picker and the AI 모델 dialog). */
+  aiModels: AiModelsApi
 }
 
 export const IPC = {

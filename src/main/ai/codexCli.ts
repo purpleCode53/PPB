@@ -6,6 +6,7 @@ import { app } from 'electron'
 import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult } from './provider'
 import type { CliAgentOptions } from './claudeCli'
 import type { AiUsageLimit } from '@shared/types'
+import { MODEL_TEXT, isValidModel } from '@shared/aiModels'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import type { McpStdioServer } from '../automation/playwrightMcp'
@@ -30,6 +31,10 @@ interface Pending {
   stopped: boolean
   /** Last non-retryable error the server reported for this turn. */
   error?: string
+  /** Set when the CLI refused the model: what the panel shows instead of the raw error. */
+  modelError?: string
+  /** The model this turn runs on ('' = CLI default), for a readable error when the account can't use it. */
+  model: string
 }
 
 /** Encodes a value as a TOML literal for `codex -c key=value`. */
@@ -84,24 +89,42 @@ export class CodexCliProvider implements AiProvider {
   private pending: Pending | null = null
   private readonly turns = new TurnBuilder()
   private stderrTail = ''
+  /** The model the thread runs on as PPB set it ('' = CLI default); compared with the setting each message. */
+  private appliedModel = ''
+  /** The CLI's default model, known when the thread started without one; lets 기본값 come back in place. */
+  private defaultModel: string | null = null
 
   constructor(private readonly options: CliAgentOptions) {}
 
   async ask({ question, pages, activeTabId, images, onEvent }: AskRequest): Promise<AskResult> {
     if (this.pending) throw new Error(BUSY)
-    const threadId = await this.ensureThread()
+    const model = checkedModel(this.options.model())
+    let threadId = await this.ensureThread()
     if (this.pending) throw new Error(BUSY)
+    // A new model applies from this turn on (turn/start `model`), in the same conversation. Back to
+    // the default needs the default's name; without it the conversation starts over.
+    let turnModel: string | undefined
+    if (model !== this.appliedModel) {
+      turnModel = model || this.defaultModel || undefined
+      if (!turnModel) {
+        this.reset()
+        onEvent({ type: 'notice', text: MODEL_TEXT.restartedDefault })
+        threadId = await this.ensureThread()
+        if (this.pending) throw new Error(BUSY)
+      }
+    }
     const text = this.turns.build(question, pages, activeTabId)
     return new Promise<AskResult>((resolve, reject) => {
-      const pending: Pending = { threadId, resolve, reject, onEvent, stopped: false }
+      const pending: Pending = { threadId, resolve, reject, onEvent, stopped: false, model }
       this.pending = pending
       // app-server UserInput: images as data URLs (no files on disk), then the text.
       const input = [
         ...(images ?? []).map((img) => ({ type: 'image', url: `data:${img.mediaType};base64,${img.data}` })),
         { type: 'text', text }
       ]
-      this.request('turn/start', { threadId, input }).then(
+      this.request('turn/start', { threadId, input, ...(turnModel ? { model: turnModel } : {}) }).then(
         (result) => {
+          if (this.threadId === threadId) this.appliedModel = model
           pending.turnId = result?.turn?.id
           if (pending.stopped && this.pending === pending) this.interrupt(pending)
         },
@@ -172,6 +195,7 @@ export class CodexCliProvider implements AiProvider {
     }
     // The only tools: Playwright MCP attached to PPB's own tabs (unsafe tools filtered out).
     const config = [...baseConfig(), ...mcpConfig(await this.options.browserMcp())]
+    const model = checkedModel(this.options.model())
     const args = [...config.flatMap((c) => ['-c', c]), 'app-server']
 
     mkdirSync(this.options.workDir, { recursive: true })
@@ -200,12 +224,14 @@ export class CodexCliProvider implements AiProvider {
       // Like Claude's --no-session-persistence: browsing chats stay out of ~/.codex history.
       ephemeral: true,
       developerInstructions: SYSTEM_PROMPT,
-      ...(this.options.model ? { model: this.options.model } : {})
+      ...(model ? { model } : {})
     })
     const threadId = result?.thread?.id
     if (typeof threadId !== 'string') throw new Error('Codex app-server가 대화(thread)를 시작하지 못했습니다.')
     if (this.proc !== proc) throw new Error('대화가 초기화되었습니다.')
     this.threadId = threadId
+    this.appliedModel = model
+    this.defaultModel = !model && isValidModel(result?.model) ? result.model : null
     return threadId
   }
 
@@ -357,9 +383,14 @@ export class CodexCliProvider implements AiProvider {
         emit({ type: 'tool-end', id: String(item.id), ok, output: item.error?.message ?? toolOutput(item.result?.content) })
         return
       }
-      case 'error':
-        if (!params.willRetry) pending.error = params.error?.message ?? params.message
+      case 'error': {
+        if (params.willRetry) return
+        pending.error = params.error?.message ?? params.message
+        if (params.error?.codexErrorInfo === 'modelNotFound') {
+          pending.modelError = MODEL_TEXT.unavailable(pending.model || MODEL_TEXT.defaultModel, String(pending.error ?? 'model not found'))
+        }
         return
+      }
       case 'thread/tokenUsage/updated': {
         const usage = params.tokenUsage ?? {}
         const n = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -386,13 +417,20 @@ export class CodexCliProvider implements AiProvider {
         if (turn.status === 'completed') pending.resolve({ stopped: false })
         else if (pending.stopped || turn.status === 'interrupted') pending.resolve({ stopped: true })
         else {
-          const reason = turn.error?.message ?? pending.error ?? `Codex 응답이 중단되었습니다 (${turn.status ?? 'unknown'})`
+          const reason = pending.modelError ?? turn.error?.message ?? pending.error ?? `Codex 응답이 중단되었습니다 (${turn.status ?? 'unknown'})`
           pending.reject(new Error(reason))
         }
         return
       }
     }
   }
+}
+
+/** The setting as the thread's model ('' = CLI default); a value that isn't a model name never reaches the CLI. */
+function checkedModel(model: string | undefined): string {
+  if (!model) return ''
+  if (!isValidModel(model)) throw new Error(MODEL_TEXT.invalid)
+  return model
 }
 
 /** A window length as the status bar shows it: 300 min → `5시간`, 10080 min → `주간`. */
