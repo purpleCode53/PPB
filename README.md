@@ -10,25 +10,24 @@ PPB는 Electron, React, TypeScript로 만든 데스크톱 AI 브라우저다. AI
 - [설계 및 기술 스펙](#설계-및-기술-스펙)
 - [프로젝트 구조](#프로젝트-구조)
 - [최근 릴리즈](#최근-릴리즈)
-- [미출시 변경](#미출시-변경)
 - [AI 연결 설정](#ai-연결-설정)
 - [개발 및 기여](#개발-및-기여)
 
 ## 다운로드 및 설치
 
-[GitHub Releases의 최신 버전](https://github.com/purpleCode53/PPB/releases/latest)에서 사용하는 플랫폼에 맞는 파일을 받는다. 다음 파일명과 기능은 [v0.2.2 릴리즈](https://github.com/purpleCode53/PPB/releases/tag/v0.2.2) 기준이다.
+[GitHub Releases의 최신 버전](https://github.com/purpleCode53/PPB/releases/latest)에서 사용하는 플랫폼에 맞는 파일을 받는다. 다음 파일명과 기능은 [v0.2.3 릴리즈](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3) 기준이다.
 
 | 플랫폼 | Assets 파일 | 설치 및 실행 |
 |---|---|---|
-| macOS (Apple Silicon, arm64) | `PPB-0.2.2-arm64.dmg` | DMG를 열고 PPB를 응용 프로그램 폴더로 옮긴 뒤 실행한다. |
-| Windows (x64) | `PPB-0.2.2-setup.exe` | 설치 파일을 실행하고 안내에 따라 설치한 뒤 PPB를 연다. |
-| Linux (x64) | `PPB-0.2.2.AppImage` | 다운로드한 파일에 실행 권한을 준 뒤 실행한다. |
+| macOS (Apple Silicon, arm64) | `PPB-0.2.3-arm64.dmg` | DMG를 열고 PPB를 응용 프로그램 폴더로 옮긴 뒤 실행한다. |
+| Windows (x64) | `PPB-0.2.3-setup.exe` | 설치 파일을 실행하고 안내에 따라 설치한 뒤 PPB를 연다. |
+| Linux (x64) | `PPB-0.2.3.AppImage` | 다운로드한 파일에 실행 권한을 준 뒤 실행한다. |
 
 Linux에서는 파일을 다운로드한 폴더에서 다음 명령을 실행한다. 다른 버전을 받았다면 파일명을 바꾼다.
 
 ```bash
-chmod +x PPB-0.2.2.AppImage
-./PPB-0.2.2.AppImage
+chmod +x PPB-0.2.3.AppImage
+./PPB-0.2.3.AppImage
 ```
 
 macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받은 앱이 확인되지 않은 개발자 경고로 차단되면, 한 번 열기를 시도한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**에서 해당 앱을 허용한다. [Apple의 앱 열기 안내](https://support.apple.com/ko-kr/102445)
@@ -43,7 +42,7 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 
 ## 주요 기능
 
-[공개 버전 v0.2.2](https://github.com/purpleCode53/PPB/releases/tag/v0.2.2) 기준이다.
+[공개 버전 v0.2.3](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3) 기준이다.
 
 - **여러 탭 비교** · `+ 탭`으로 열린 탭을 골라 최대 6개 탭을 한 질문에 보낸다. Claude와 Codex는 각자 대화를 유지한다.
 - **페이지 조작과 테스트** · AI 패널에서 페이지 내 작업을 요청하면 내장 [Playwright MCP](https://github.com/microsoft/playwright-mcp)가 탭을 조작하고, 패널에 도구 실행 내역이 표시된다. 결제·전송·로그인 등 위험하다고 판단한 동작은 확인 카드에서 승인 여부를 묻는다. **■ 중단** 또는 `Esc`로 답변을 중단하거나, **멈추고 직접 하기**로 브라우저 조작을 즉시 끊고 직접 이어서 할 수 있다.
@@ -51,6 +50,17 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 - **브라우저 기능** · 북마크와 고정 탭, 로그인 저장·채우기와 비밀번호 관리 화면을 쓸 수 있다.
 
 CLI 경로와 모델은 아래 설정 파일에서 바꿀 수 있다.
+
+### 다운로드 기록
+
+파일을 받을 때는 지금처럼 저장 대화상자가 위치를 묻고, 받은 기록은 `<userData>/downloads.json`에 남는다(최근 300개).
+
+- **보기 > 다운로드 보기** (⇧⌘J): 최신순 목록. 진행 중이면 받은 크기/전체와 취소, 끝난 항목은 크기·시각·출처 URL과 열기, 폴더에서 보기, 목록에서 제거. 실패·취소는 다시 시도. 파일이 옮겨졌거나 지워졌으면 "파일 없음"으로 표시하고 열기를 막는다. "목록 지우기"는 목록만 지우고 파일은 그대로 둔다.
+- 받는 동안 툴바에 진행 고리가 있는 다운로드 버튼이 나타나고, 끝나면 툴바 아래에 열기·폴더에서 보기가 있는 막대가 10초 동안 보인다.
+- 보안: UI는 기록 ID만 보내고 경로는 메인 프로세스가 기록에서 찾는다. 열기 전에 경로를 다시 확인한다(절대·정규화된 경로, 존재하는 일반 파일). `.app`, `.sh`, `.exe`, `.dmg`, `.pkg` 같은 실행형 파일이나 실행 권한이 있는 파일은 열기 전에 확인창을 띄운다.
+- 구현: `src/main/downloads.ts`, `src/renderer/src/components/Downloads.tsx`.
+
+**직접 시험해 보기** · `node test/downloads/server.mjs`로 테스트 파일(작은 파일, 느린 파일, 중간에 끊기는 파일, 셸 스크립트)을 띄운다. 자동 확인: `npm run build && node test/downloads/e2e.mjs`.
 
 ## 설계 및 기술 스펙
 
@@ -75,37 +85,40 @@ CLI 경로와 모델은 아래 설정 파일에서 바꿀 수 있다.
 | [`src/main/index.ts`](src/main/index.ts), [`src/main/tabs.ts`](src/main/tabs.ts) | 메인 프로세스 진입점, 창과 탭 관리 |
 | [`src/main/ai/`](src/main/ai) | AI 에이전트 선택, CLI 연결과 응답 스트리밍 |
 | [`src/main/automation/`](src/main/automation), [`src/main/safety/`](src/main/safety) | Playwright MCP, CDP 브리지와 위험 동작 확인 |
+| [`src/main/bookmarks.ts`](src/main/bookmarks.ts), [`src/main/history.ts`](src/main/history.ts), [`src/main/downloads.ts`](src/main/downloads.ts) | 북마크와 폴더, 방문 기록, 다운로드 기록 관리 |
+| [`src/main/incognito.ts`](src/main/incognito.ts), [`src/main/passwords.ts`](src/main/passwords.ts) | 시크릿 세션 격리, 비밀번호 저장과 채우기 |
+| [`src/main/translate/`](src/main/translate) | 페이지 언어 감지, AI 번역과 원문 복원 |
+| [`src/main/theme.ts`](src/main/theme.ts), [`theme.css`](src/renderer/src/theme.css), [`theme-dialog.css`](src/renderer/src/theme-dialog.css) | 테마 설정 저장, UI 색상과 설정 대화상자 스타일 |
+| [`src/shared/history.ts`](src/shared/history.ts), [`downloads.ts`](src/shared/downloads.ts), [`translate.ts`](src/shared/translate.ts), [`theme.ts`](src/shared/theme.ts) | 방문 기록, 다운로드, 번역, 테마의 공유 타입 |
 | [`src/preload/`](src/preload), [`src/shared/types.ts`](src/shared/types.ts) | 렌더러에 공개하는 API, 공유 타입과 IPC 채널 |
 | [`src/renderer/src/`](src/renderer/src) | 탭바, 주소창, AI 패널 등 React UI |
 | [`test/safety/server.mjs`](test/safety/server.mjs) | 사이트 조작 확인용 로컬 테스트 페이지 |
 
 ## 최근 릴리즈
 
-| 버전 | 공개일 (KST) | 주요 변경 |
-|---|---|---|
-| [v0.2.2](https://github.com/purpleCode53/PPB/releases/tag/v0.2.2) | 2026-12-11 | 여러 탭을 한 질문에 보내기, 캡처 첨부, `/` 명령, 북마크·고정 탭, 비밀번호 관리자, 위험 동작 확인을 추가했다. GitHub Actions에서 macOS·Windows·Linux 설치 파일을 빌드해 배포한다. |
-| [v0.2.1](https://github.com/purpleCode53/PPB/releases/tag/v0.2.1) | 2026-12-10 | AI 패널의 왼쪽 가장자리를 드래그하거나 키보드로 너비를 조절할 수 있게 했다. 조절한 너비는 앱을 다시 열 때도 유지된다. |
-| [v0.1.004](https://github.com/purpleCode53/PPB/releases/tag/v0.1.004) | 2026-12-09 | 마지막 탭의 닫기 버튼을 누르거나 탭을 가운데 클릭하면 브라우저 창을 닫도록 바꿨다. |
+### [v0.2.3](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3)
 
-## 미출시 변경
+- 북마크를 끌어 순서를 바꾸고, 우클릭 메뉴에서 폴더를 만들거나 북마크를 폴더로 옮길 수 있다. [#27](https://github.com/purpleCode53/PPB/pull/27)
+- 방문 기록을 날짜별로 보거나 검색하고 삭제할 수 있다(Cmd+Y). [#26](https://github.com/purpleCode53/PPB/pull/26)
+- 다운로드 기록에서 파일을 열거나 폴더에서 보고, 실패한 다운로드를 다시 시도할 수 있다(⇧⌘J). [#31](https://github.com/purpleCode53/PPB/pull/31)
+- 번역 버튼으로 페이지를 번역하거나, 선택한 문장을 AI로 번역할 수 있다. [#30](https://github.com/purpleCode53/PPB/pull/30)
+- 시크릿 창은 창별로 데이터를 격리한다(Cmd+Shift+N). [#29](https://github.com/purpleCode53/PPB/pull/29)
+- AI 패널을 좌·우·위·아래로 끌어 배치할 수 있다. [#32](https://github.com/purpleCode53/PPB/pull/32)
+- 라이트·다크 테마를 전환하고 사용자 색상을 설정할 수 있다. [#33](https://github.com/purpleCode53/PPB/pull/33)
 
-아래 변경은 `main`에 반영되어 있으며 최신 공개 릴리즈인 v0.2.2 이후에 추가됐다.
+### [v0.2.2](https://github.com/purpleCode53/PPB/releases/tag/v0.2.2) (2026-12-11 KST)
 
-- 북마크를 드래그해 순서를 바꾸고 폴더로 묶을 수 있다. [#27](https://github.com/purpleCode53/PPB/pull/27)
-- 방문 기록을 날짜별로 보거나 검색하고 삭제할 수 있다. [#26](https://github.com/purpleCode53/PPB/pull/26)
-- 시크릿 창은 창별 임시 세션을 사용한다. [#29](https://github.com/purpleCode53/PPB/pull/29)
-- AI 패널에서 Claude 또는 Codex로 페이지나 선택한 문장을 번역할 수 있다. [#30](https://github.com/purpleCode53/PPB/pull/30)
+- 여러 탭을 한 질문에 보낼 수 있다.
+- 페이지 캡처를 AI 질문에 첨부할 수 있다.
+- 자주 쓰는 지시를 `/` 명령으로 저장할 수 있다.
+- 북마크와 고정 탭을 사용할 수 있다.
+- 비밀번호를 저장하고 채울 수 있다.
+- AI가 위험한 동작을 하기 전에 확인 카드가 표시된다.
+- GitHub Actions가 macOS·Windows·Linux 설치 파일을 빌드해 배포한다.
 
-### 다운로드 기록
+### [v0.2.1](https://github.com/purpleCode53/PPB/releases/tag/v0.2.1) (2026-12-10 KST)
 
-파일을 받을 때는 지금처럼 저장 대화상자가 위치를 묻고, 받은 기록은 `<userData>/downloads.json`에 남는다(최근 300개).
-
-- **보기 > 다운로드 보기** (⇧⌘J): 최신순 목록. 진행 중이면 받은 크기/전체와 취소, 끝난 항목은 크기·시각·출처 URL과 열기, 폴더에서 보기, 목록에서 제거. 실패·취소는 다시 시도. 파일이 옮겨졌거나 지워졌으면 "파일 없음"으로 표시하고 열기를 막는다. "목록 지우기"는 목록만 지우고 파일은 그대로 둔다.
-- 받는 동안 툴바에 진행 고리가 있는 다운로드 버튼이 나타나고, 끝나면 툴바 아래에 열기·폴더에서 보기가 있는 막대가 10초 동안 보인다.
-- 보안: UI는 기록 ID만 보내고 경로는 메인 프로세스가 기록에서 찾는다. 열기 전에 경로를 다시 확인한다(절대·정규화된 경로, 존재하는 일반 파일). `.app`, `.sh`, `.exe`, `.dmg`, `.pkg` 같은 실행형 파일이나 실행 권한이 있는 파일은 열기 전에 확인창을 띄운다.
-- 구현: `src/main/downloads.ts`, `src/renderer/src/components/Downloads.tsx`.
-
-**직접 시험해 보기** · `node test/downloads/server.mjs`로 테스트 파일(작은 파일, 느린 파일, 중간에 끊기는 파일, 셸 스크립트)을 띄운다. 자동 확인: `npm run build && node test/downloads/e2e.mjs`.
+- AI 패널 너비를 드래그나 키보드로 조절할 수 있으며, 앱을 다시 열어도 조절한 너비가 유지된다.
 
 ## AI 연결 설정
 
