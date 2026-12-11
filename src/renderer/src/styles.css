@@ -398,8 +398,8 @@ button {
 
 .agent-tabs {
   display: flex;
-  gap: 2px;
-  padding: 2px;
+  flex: none;
+  padding: 1px;
   border-radius: 8px;
   background: var(--bg);
 }
@@ -407,16 +407,24 @@ button {
 .agent-tabs button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 6px;
   border-radius: 6px;
   color: var(--text-dim);
+  font-size: 11px;
   font-weight: 600;
 }
 
-.agent-tabs button.on {
+.agent-tabs button[aria-selected="true"] {
   background: var(--bg-hover);
   color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.agent-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .agent-tabs button:disabled {
@@ -424,8 +432,8 @@ button {
 }
 
 .agent-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--text-dim);
   opacity: 0.5;
@@ -732,6 +740,18 @@ button {
   gap: 6px;
   padding: 8px 10px 10px;
   border-top: 1px solid var(--border);
+}
+
+.composer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer-controls .attachment-chips {
+  flex: 1 1 min-content;
+  margin-bottom: 0;
 }
 
 .context-chip {

@@ -414,22 +414,6 @@ export function AiSidebar({
     <aside className="sidebar">
       <header>
         {dockControl}
-        <div className="agent-tabs" role="tablist" aria-label="AI 에이전트">
-          {agents.map((a) => (
-            <button
-              key={a.id}
-              role="tab"
-              aria-selected={a.id === agentId}
-              className={a.id === agentId ? 'on' : ''}
-              disabled={pending && a.id !== agentId}
-              onClick={() => setAgentId(a.id)}
-              title={a.available ? `${a.label} CLI (내 로그인으로 실행)` : `${a.label} CLI 미설치 — ${a.setupHint}`}
-            >
-              <span className={`agent-dot${a.available ? ' ok' : ''}`} />
-              {a.label}
-            </button>
-          ))}
-        </div>
         <button className="sidebar-commands" onClick={slash.openManager} title="저장된 / 명령 관리">
           / 명령
         </button>
@@ -592,11 +576,29 @@ export function AiSidebar({
             </div>
           )}
         </div>
-        <AttachmentChips
-          attachments={attachments}
-          onRemove={removeAttachment}
-          unsupported={imagesBlocked ? `${current?.label}는 이미지를 받을 수 없습니다. 다른 에이전트를 고르거나 첨부를 빼 주세요.` : undefined}
-        />
+        <div className="composer-controls">
+          <div className="agent-tabs" role="tablist" aria-label="AI 에이전트">
+            {agents.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                role="tab"
+                aria-selected={a.id === agentId}
+                disabled={pending && a.id !== agentId}
+                onClick={() => setAgentId(a.id)}
+                title={a.available ? `${a.label} CLI (내 로그인으로 실행)` : `${a.label} CLI 미설치 — ${a.setupHint}`}
+              >
+                <span className={`agent-dot${a.available ? ' ok' : ''}`} />
+                {a.label}
+              </button>
+            ))}
+          </div>
+          <AttachmentChips
+            attachments={attachments}
+            onRemove={removeAttachment}
+            unsupported={imagesBlocked ? `${current?.label}는 이미지를 받을 수 없습니다. 다른 에이전트를 고르거나 첨부를 빼 주세요.` : undefined}
+          />
+        </div>
         <div className="composer-box">
           {slash.menu}
           <textarea
