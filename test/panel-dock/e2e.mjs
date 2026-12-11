@@ -116,27 +116,45 @@ async function point(locator) {
   return { x: x + width / 2, y: y + height / 2 }
 }
 
-async function dragTo(side, cancel = false) {
-  const previous = await ui.locator('.main').getAttribute('data-dock')
+async function dragTo(side, { cancel = false, fast = false } = {}) {
+  const main = ui.locator('.main')
+  const previous = await main.getAttribute('data-dock')
   const start = await point(grip())
+  const { x, y, width, height } = await main.boundingBox()
+  const end = {
+    x: x + width * (side === 'left' ? 0.05 : side === 'right' ? 0.95 : 0.5),
+    y: y + height * (side === 'top' ? 0.05 : side === 'bottom' ? 0.95 : 0.5)
+  }
+  const preview = ui.locator('.panel-dock-preview')
+  const status = ui.locator('.panel-dock-status')
   await ui.mouse.move(start.x, start.y)
   await ui.mouse.down()
-  // Move a few pixels within the chrome before crossing the native view.
-  await ui.mouse.move(start.x + 8, start.y)
-  const preview = ui.locator('.panel-dock-preview')
-  await preview.waitFor()
-  assert.equal(await preview.locator('.panel-dock-target').count(), 4)
-  await hidden()
-  const end = await point(preview.locator(`.panel-dock-target[data-edge="${side}"]`))
-  await ui.mouse.move(end.x, end.y, { steps: 12 })
-  const placement = preview.locator(`.panel-dock-placement[data-edge="${side}"]`)
-  await placement.waitFor()
-  const rectangle = await placement.boundingBox()
-  if (cancel) await ui.keyboard.press('Escape')
+  if (!fast) {
+    await ui.mouse.move(start.x + 8, start.y)
+    await hidden()
+    await ui.mouse.move(end.x, end.y, { steps: 12 })
+    await ui.waitForFunction((label) => document.querySelector('.panel-dock-status').textContent.trim() === label,
+      side ? sides[side] : '현재 위치 유지')
+    assert.equal(await ui.locator('.panel-dock-target').count(), 0)
+    assert.equal(await preview.count(), side ? 1 : 0)
+    if (side) {
+      assert.equal(await preview.locator('.panel-dock-placement').count(), 1)
+      await preview.locator(`.panel-dock-placement[data-edge="${side}"]`).waitFor()
+    }
+  } else {
+    await ui.mouse.move(end.x, end.y)
+  }
+  const rectangle = !fast && side ? await preview.locator('.panel-dock-placement').boundingBox() : null
+  if (cancel) {
+    await ui.keyboard.press('Escape')
+    await preview.waitFor({ state: 'detached' })
+    await geometry()
+  }
   await ui.mouse.up()
   await preview.waitFor({ state: 'detached' })
-  await ui.locator(`.main[data-dock="${cancel ? previous : side}"]`).waitFor()
-  if (!cancel) assert.deepEqual(await ui.locator('.sidebar-slot').boundingBox(), rectangle)
+  assert.equal((await status.textContent()).trim(), '')
+  await ui.locator(`.main[data-dock="${cancel || !side ? previous : side}"]`).waitFor()
+  if (!cancel && rectangle) assert.deepEqual(await ui.locator('.sidebar-slot').boundingBox(), rectangle)
   await geometry()
 }
 
@@ -178,8 +196,10 @@ try {
   await geometry()
   const expectedSizes = {}
   for (const side of ['left', 'top', 'bottom', 'right']) await dragTo(side)
-  await dragTo('left', true)
-  console.log('PASS four pointer drops, four visible targets, native hide/restore, preview geometry and Escape')
+  await dragTo(null)
+  await dragTo('left', { cancel: true })
+  await dragTo('bottom', { fast: true })
+  console.log('PASS four previews without target boxes, center no-op, fast drop, native hide/restore, announcements and Escape')
   for (const [index, side] of Object.keys(sides).entries()) {
     await choose(side)
     const min = Number(await separator().getAttribute('aria-valuemin'))
@@ -196,6 +216,10 @@ try {
   }
   for (const side of Object.keys(sides)) {
     await choose(side)
+    assert.equal(await currentSize(), expectedSizes[side])
+  }
+  for (const side of Object.keys(sides)) {
+    await dragTo(side)
     assert.equal(await currentSize(), expectedSizes[side])
   }
   console.log('PASS menu docking, drag resize, limits, double-click reset and four independent sizes')

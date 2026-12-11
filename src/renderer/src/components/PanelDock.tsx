@@ -94,17 +94,17 @@ export function usePanelDock(area: RefObject<HTMLDivElement | null>) {
 
   const targetAt = (x: number, y: number): Side | null => {
     const rect = area.current?.getBoundingClientRect()
-    if (!rect || x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return null
+    if (!rect || !rect.width || !rect.height ||
+        x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null
     const distances = {
-      left: x - rect.left,
-      right: rect.right - x,
-      top: y - rect.top,
-      bottom: rect.bottom - y
+      left: (x - rect.left) / rect.width,
+      right: (rect.right - x) / rect.width,
+      top: (y - rect.top) / rect.height,
+      bottom: (rect.bottom - y) / rect.height
     }
     let target: Side | null = null
     for (const edge of sides) {
-      const extent = horizontalPanel(edge) ? rect.height : rect.width
-      if (distances[edge] <= extent * targetFraction &&
+      if (distances[edge] <= targetFraction &&
           (target === null || distances[edge] < distances[target])) target = edge
     }
     return target
@@ -216,6 +216,9 @@ export function PanelDockControl({ dock }: { dock: ReturnType<typeof usePanelDoc
       >
         <span aria-hidden="true" />
       </button>
+      <span className="panel-dock-status" role="status">
+        {preview && (preview.side ? labels[preview.side] : '현재 위치 유지')}
+      </span>
       {menuOpen && (
         <div className="panel-dock-menu" role="group" aria-label="AI 패널 배치">
           {sides.map((side) => (
@@ -233,15 +236,10 @@ export function PanelDockControl({ dock }: { dock: ReturnType<typeof usePanelDoc
   )
 }
 
-export function PanelDockPreview({ side, size }: { side: Side | null; size: number }): React.JSX.Element {
+export function PanelDockPreview({ side, size }: { side: Side; size: number }): React.JSX.Element {
   return (
     <div className="panel-dock-preview" aria-hidden="true">
-      {side && <div className="panel-dock-placement" data-edge={side} style={{ '--drop-size': `${size}px` } as CSSProperties} />}
-      {sides.map((edge) => (
-        <div className="panel-dock-target" key={edge} data-edge={edge} data-active={edge === side}>
-          {labels[edge]}
-        </div>
-      ))}
+      <div className="panel-dock-placement" data-edge={side} style={{ '--drop-size': `${size}px` } as CSSProperties} />
     </div>
   )
 }
