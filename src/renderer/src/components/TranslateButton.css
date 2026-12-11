@@ -1,0 +1,49 @@
+.translate {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toolbar .translate button.translate-main {
+  font-size: 13px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.toolbar .translate button.translate-main.on {
+  color: var(--accent);
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+}
+
+.toolbar .translate button.translate-more {
+  min-width: 22px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.translate-progress {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.translate-partial {
+  font-size: 11px;
+  color: var(--warn);
+}
+
+.translate-error {
+  max-width: 320px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--danger);
+  padding: 0 4px;
+}
