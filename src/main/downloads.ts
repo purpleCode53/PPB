@@ -52,17 +52,21 @@ let entries: DownloadEntry[] = []
 /** Downloads running in this session, by entry id. */
 const live = new Map<string, DownloadItem>()
 
+let quitting = false
+let initialized = false
 let uiTimer: NodeJS.Timeout | null = null
 let diskTimer: NodeJS.Timeout | null = null
 
 /** Call once after `app.whenReady()`. */
 export function registerDownloads(): void {
   entries = load()
+  initialized = true
   // Private partitions use Electron's download dialog without registering any record listeners.
   const regular = session.defaultSession
   regular.on('will-download', (_event, item, contents) => {
     const source = contents?.session ?? regular
-    if (!isIncognito(source)) track(item)
+    if (quitting) item.cancel()
+    else if (!isIncognito(source)) track(item)
   })
 
   handle(DOWNLOAD_IPC.list, (e) => isIncognito(e.sender) ? [] : list())
@@ -84,12 +88,18 @@ export function registerDownloads(): void {
     entries = entries.filter((x) => x.state === 'progressing')
     changed(true)
   })
+}
 
-  // Anything still running when the app quits is cut off; record it that way.
-  app.on('will-quit', () => {
-    for (const entry of entries) if (entry.state === 'progressing') finish(entry, 'interrupted')
-    save()
-  })
+/** Records interrupted downloads before Electron tears down its session. */
+export function flushDownloads(): boolean {
+  if (!initialized) return true
+  quitting = true
+  for (const entry of entries) {
+    if (entry.state !== 'progressing') continue
+    finish(entry, 'interrupted')
+    live.get(entry.id)?.cancel()
+  }
+  return save()
 }
 
 // ---- recording ----
@@ -123,6 +133,7 @@ function track(item: DownloadItem): void {
   }
 
   item.on('updated', (_event, state) => {
+    if (quitting) return
     sync()
     // A dropped connection: Chromium keeps the item so it can be resumed (다시 시도), but for the
     // user it has failed. It goes back to 'progressing' if it is resumed.
@@ -139,6 +150,7 @@ function track(item: DownloadItem): void {
   })
   item.once('done', (_event, state) => {
     live.delete(entry.id)
+    if (quitting) return
     sync()
     // Cancelled in the save dialog: nothing was downloaded, so there's nothing to keep.
     if (state === 'cancelled' && !entry.savePath) {
@@ -191,13 +203,15 @@ function broadcast(): void {
   }
 }
 
-function save(): void {
+function save(): boolean {
   if (diskTimer) clearTimeout(diskTimer)
   diskTimer = null
   try {
     writeJson(storePath(), { version: 1, entries })
+    return true
   } catch (err) {
     console.warn('[downloads] could not save the history:', err)
+    return false
   }
 }
 
