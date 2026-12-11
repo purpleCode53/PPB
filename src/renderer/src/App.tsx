@@ -13,6 +13,7 @@ import { FindBar } from './components/FindBar'
 import { TabOverview } from './components/TabOverview'
 import { BookmarksBar } from './components/Bookmarks'
 import { SidebarResizer, useSidebarWidth } from './components/SidebarResizer'
+import { DownloadBar, DownloadsButton, DownloadsPanel, useDownloads } from './components/Downloads'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
@@ -30,6 +31,21 @@ export function App(): React.JSX.Element {
   const [passwordsOpen, setPasswordsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyFocus, setHistoryFocus] = useState(0)
+  const [downloadsOpen, setDownloadsOpen] = useState(false)
+  const downloads = useDownloads()
+  /** The downloads dialog follows the same one-dialog-at-a-time rule as 방문 기록 and 비밀번호 관리자. */
+  const openDownloads = useCallback(() => {
+    setPasswordsOpen(false)
+    setHistoryOpen(false)
+    setDownloadsOpen(true)
+  }, [])
+  // Read from the menu-command listener, which is subscribed once.
+  const downloadsOpenRef = useRef(downloadsOpen)
+  downloadsOpenRef.current = downloadsOpen
+  const toggleDownloads = useCallback(() => {
+    if (downloadsOpenRef.current) setDownloadsOpen(false)
+    else openDownloads()
+  }, [openDownloads])
   /** The AI agent answering right now (it may be driving the tabs), for the toolbar's 멈추기. */
   const [aiBusy, setAiBusy] = useState<string | null>(null)
   const [takeOverToken, setTakeOverToken] = useState(0)
@@ -70,16 +86,19 @@ export function App(): React.JSX.Element {
     () =>
       window.browser.onCommand((command) => {
         if (command === 'tab-overview') return setOverviewOpen((open) => !open)
-        // One dialog at a time: opening one closes the other, so Esc never closes the hidden one.
+        // One dialog at a time: opening one closes the others, so Esc never closes a hidden one.
         if (command === 'passwords') {
           setHistoryOpen(false)
+          setDownloadsOpen(false)
           return setPasswordsOpen(true)
         }
         if (command === 'history') {
           setPasswordsOpen(false)
+          setDownloadsOpen(false)
           setHistoryOpen(true)
           return setHistoryFocus((n) => n + 1)
         }
+        if (command === 'downloads') return toggleDownloads()
         if (command !== 'find' && command !== 'find-next' && command !== 'find-previous') return
         // Opening the bar already searches for the last query, so only step when it was open.
         if (command !== 'find' && findOpenRef.current) {
@@ -104,7 +123,7 @@ export function App(): React.JSX.Element {
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const loadError = active?.loadError ?? null
   // The native page view is drawn above all HTML; shrink it away while HTML must show there.
-  const hidePageForUi = previewOpen || overviewOpen || passwordsOpen || historyOpen || loadError !== null
+  const hidePageForUi = previewOpen || overviewOpen || passwordsOpen || historyOpen || downloadsOpen || loadError !== null
   const hidePageForUiRef = useRef(hidePageForUi)
   hidePageForUiRef.current = hidePageForUi
   /**
@@ -197,8 +216,10 @@ export function App(): React.JSX.Element {
         onToggleOverview={() => setOverviewOpen((open) => !open)}
         aiBusy={aiBusy}
         onTakeOver={takeOver}
+        extraButtons={<DownloadsButton entries={downloads} onOpen={toggleDownloads} />}
       />
-      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} dialogOpen={historyOpen || passwordsOpen} />
+      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} dialogOpen={historyOpen || passwordsOpen || downloadsOpen} />
+      <DownloadBar entries={downloads} onShowAll={openDownloads} />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       {state.activeId !== null && offers[state.activeId] && (
         <PasswordBar
@@ -242,6 +263,7 @@ export function App(): React.JSX.Element {
       )}
       {historyOpen && <HistoryView focusToken={historyFocus} onClose={() => setHistoryOpen(false)} />}
       {passwordsOpen && <PasswordManager onClose={() => setPasswordsOpen(false)} />}
+      {downloadsOpen && <DownloadsPanel entries={downloads} onClose={() => setDownloadsOpen(false)} />}
     </div>
   )
 }
