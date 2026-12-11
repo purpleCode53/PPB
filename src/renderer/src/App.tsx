@@ -17,6 +17,7 @@ import { DownloadBar, DownloadsButton, DownloadsPanel, useDownloads } from './co
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
+  const regularWindow = state.incognito === false
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth, resetSidebarWidth] = useSidebarWidth()
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -32,7 +33,7 @@ export function App(): React.JSX.Element {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyFocus, setHistoryFocus] = useState(0)
   const [downloadsOpen, setDownloadsOpen] = useState(false)
-  const downloads = useDownloads()
+  const downloads = useDownloads(regularWindow)
   /** The downloads dialog follows the same one-dialog-at-a-time rule as 방문 기록 and 비밀번호 관리자. */
   const openDownloads = useCallback(() => {
     setPasswordsOpen(false)
@@ -209,17 +210,19 @@ export function App(): React.JSX.Element {
       <TabBar state={state} />
       <Toolbar
         tab={active}
-        sidebarOpen={sidebarOpen}
+        sidebarOpen={regularWindow && sidebarOpen}
+        incognito={state.incognito}
+        aiAvailable={regularWindow}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onCaptured={setPreview}
         overviewOpen={overviewOpen}
         onToggleOverview={() => setOverviewOpen((open) => !open)}
         aiBusy={aiBusy}
         onTakeOver={takeOver}
-        extraButtons={<DownloadsButton entries={downloads} onOpen={toggleDownloads} />}
+        extraButtons={regularWindow && <DownloadsButton entries={downloads} onOpen={toggleDownloads} />}
       />
       <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} dialogOpen={historyOpen || passwordsOpen || downloadsOpen} />
-      <DownloadBar entries={downloads} onShowAll={openDownloads} />
+      {regularWindow && <DownloadBar entries={downloads} onShowAll={openDownloads} />}
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       {state.activeId !== null && offers[state.activeId] && (
         <PasswordBar
@@ -242,28 +245,30 @@ export function App(): React.JSX.Element {
           )}
         </div>
         {/* Kept mounted so the slide is cheap and the chat survives collapsing. */}
-        <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
-          {sidebarOpen && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onReset={resetSidebarWidth} />}
-          <AiSidebar
-            tab={active}
-            tabs={state.tabs}
-            attachments={aiAttachments}
-            onAttachmentsChange={setAiAttachments}
-            focusToken={aiFocus}
-            takeOverToken={takeOverToken}
-            onBusyChange={setAiBusy}
-          />
-        </div>
+        {regularWindow && (
+          <div className={sidebarOpen ? 'sidebar-slot open' : 'sidebar-slot'} inert={!sidebarOpen}>
+            {sidebarOpen && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onReset={resetSidebarWidth} />}
+            <AiSidebar
+              tab={active}
+              tabs={state.tabs}
+              attachments={aiAttachments}
+              onAttachmentsChange={setAiAttachments}
+              focusToken={aiFocus}
+              takeOverToken={takeOverToken}
+              onBusyChange={setAiBusy}
+            />
+          </div>
+        )}
         {overviewOpen && (
           <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
         )}
       </div>
       {preview && (
-        <CapturePreview key={preview.id} preview={preview} onClose={closePreview} onAskAi={askAiAboutCapture} />
+        <CapturePreview key={preview.id} preview={preview} onClose={closePreview} onAskAi={regularWindow ? askAiAboutCapture : undefined} />
       )}
-      {historyOpen && <HistoryView focusToken={historyFocus} onClose={() => setHistoryOpen(false)} />}
+      {regularWindow && historyOpen && <HistoryView focusToken={historyFocus} onClose={() => setHistoryOpen(false)} />}
       {passwordsOpen && <PasswordManager onClose={() => setPasswordsOpen(false)} />}
-      {downloadsOpen && <DownloadsPanel entries={downloads} onClose={() => setDownloadsOpen(false)} />}
+      {regularWindow && downloadsOpen && <DownloadsPanel entries={downloads} onClose={() => setDownloadsOpen(false)} />}
     </div>
   )
 }

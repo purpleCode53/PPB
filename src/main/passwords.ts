@@ -15,6 +15,7 @@ import {
   type PasswordOfferAnswer,
   type SavedLogin
 } from '@shared/types'
+import { isIncognito } from './incognito'
 import { handle, handleFromTab, onFromTab } from './security'
 
 /**
@@ -164,21 +165,21 @@ export function registerPasswordIpc(): void {
   const store = new PasswordStore()
   const offers = new Map<string, PendingOffer>()
 
-  const uiWindow = (): BrowserWindow | undefined => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+  const uiWindow = (): BrowserWindow | undefined => BrowserWindow.getAllWindows().find((w) => !isIncognito(w.webContents))
   const notifyChanged = (): void => uiWindow()?.webContents.send(IPC.pwChanged)
 
   // ---- From tab pages (src/preload/tab.ts) ----
 
   /** Saved usernames for the page's site, to list under its login fields. No passwords. */
   handleFromTab(IPC.pwTabQuery, (sender) => {
-    if (!store.available || autofillBlocked()) return []
+    if (isIncognito(sender.contents) || !store.available || autofillBlocked()) return []
     return store.forOrigin(sender.origin).map((l) => ({ id: l.id, username: l.username }))
   })
 
   /** The login the user just picked in the page's list. Only for its own site. */
   handleFromTab(IPC.pwTabFill, (sender, id) => {
     const login = typeof id === 'string' ? store.get(id) : undefined
-    if (!login || login.origin !== sender.origin || autofillBlocked()) return null
+    if (isIncognito(sender.contents) || !login || login.origin !== sender.origin || autofillBlocked()) return null
     try {
       const password = store.password(login)
       store.touch(login)
@@ -190,7 +191,7 @@ export function registerPasswordIpc(): void {
   })
 
   onFromTab(IPC.pwTabSubmitted, (sender, login) => {
-    if (!store.available || store.isNeverSave(sender.origin)) return
+    if (isIncognito(sender.contents) || !store.available || store.isNeverSave(sender.origin)) return
     const { username, password } = (login ?? {}) as { username?: unknown; password?: unknown }
     if (typeof username !== 'string' || typeof password !== 'string') return
     if (!password || password.length > MAX_PASSWORD || username.length > MAX_USERNAME) return
@@ -221,9 +222,10 @@ export function registerPasswordIpc(): void {
 
   // ---- From the UI ----
 
-  handle(IPC.pwList, () => store.list())
+  handle(IPC.pwList, (e) => isIncognito(e.sender) ? { logins: [], neverSave: [], available: false } : store.list())
 
-  handle(IPC.pwAnswerOffer, (_e, id: string, answer: PasswordOfferAnswer) => {
+  handle(IPC.pwAnswerOffer, (e, id: string, answer: PasswordOfferAnswer) => {
+    if (isIncognito(e.sender)) return
     const offer = offers.get(id)
     offers.delete(id)
     if (!offer) return
@@ -244,25 +246,29 @@ export function registerPasswordIpc(): void {
     }
   }
 
-  handle(IPC.pwReveal, async (_e, id: string) => {
+  handle(IPC.pwReveal, async (e, id: string) => {
+    if (isIncognito(e.sender)) return null
     const login = store.get(id)
     if (!login || !(await confirmUser('저장된 비밀번호 보기'))) return null
     return store.password(login)
   })
 
-  handle(IPC.pwCopy, async (_e, id: string) => {
+  handle(IPC.pwCopy, async (e, id: string) => {
+    if (isIncognito(e.sender)) return false
     const login = store.get(id)
     if (!login || !(await confirmUser('저장된 비밀번호 복사'))) return false
     clipboard.writeText(store.password(login))
     return true
   })
 
-  handle(IPC.pwRemove, (_e, id: string) => {
+  handle(IPC.pwRemove, (e, id: string) => {
+    if (isIncognito(e.sender)) return
     store.remove(id)
     notifyChanged()
   })
 
-  handle(IPC.pwRemoveNeverSave, (_e, origin: string) => {
+  handle(IPC.pwRemoveNeverSave, (e, origin: string) => {
+    if (isIncognito(e.sender)) return
     store.removeNeverSave(origin)
     notifyChanged()
   })

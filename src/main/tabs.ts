@@ -1,19 +1,25 @@
 import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, WebContentsView, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, type Session, type WebContents } from 'electron'
 import type { Bounds, LoadError, PageContext, TabInfo, TabThumbnail, TabsState } from '@shared/types'
+import { isIncognito } from './incognito'
 import { resolveInput } from './url'
 import { openExternalSafely } from './security'
 import { exitPageFullscreen, WindowFullscreen } from './fullscreen'
 
 /** Local new-tab page bundled with the app, so opening a tab needs no network round trip. */
-const NEW_TAB_URL = process.env.ELECTRON_RENDERER_URL
-  ? `${process.env.ELECTRON_RENDERER_URL}/newtab.html`
-  : pathToFileURL(join(__dirname, '../renderer/newtab.html')).href
+function newTabUrl(file: string): string {
+  return process.env.ELECTRON_RENDERER_URL
+    ? new URL(file, process.env.ELECTRON_RENDERER_URL).href
+    : pathToFileURL(join(__dirname, '../renderer', file)).href
+}
+
+const NEW_TAB_URL = newTabUrl('newtab.html')
+const INCOGNITO_TAB_URL = newTabUrl('incognito.html')
 
 function isNewTabUrl(url: string): boolean {
-  return url === NEW_TAB_URL
+  return url === NEW_TAB_URL || url === INCOGNITO_TAB_URL
 }
 /** How many closed tabs Cmd+Shift+T can bring back. */
 const MAX_CLOSED_TABS = 25
@@ -83,6 +89,7 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Tabs whose page entered or left fullscreen since the window last finished a fullscreen transition. */
   private fullscreenChanged = new Set<number>()
   private readonly windowFullscreen: WindowFullscreen
+  private readonly session: Session
 
   constructor(
     private readonly window: BrowserWindow,
@@ -91,6 +98,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     private readonly onPinnedChange?: (urls: string[]) => void
   ) {
     super()
+    this.session = window.webContents.session
     // Leaving the window's fullscreen (green button, menu) ends the page's fullscreen too.
     this.windowFullscreen = new WindowFullscreen(window, () => this.exitFullscreenTab())
     window.on('enter-full-screen', () => this.resyncFullscreenPages())
@@ -101,15 +109,24 @@ export class TabManager extends EventEmitter<TabEvents> {
     })
   }
 
+  private get pagePreferences(): Electron.WebPreferences {
+    return {
+      ...TAB_WEB_PREFERENCES,
+      session: this.session,
+      preload: isIncognito(this.session) ? undefined : TAB_WEB_PREFERENCES.preload
+    }
+  }
+
   /**
    * Opens a tab and activates it. `index` places it in the tab strip (default: at the end).
    * Pinned tabs always stay in front of the others, so `index` is kept within the tab's own group.
    * `activate: false` opens it in the background (restoring pinned tabs at startup).
    */
   create(url?: string, index?: number, options: { pinned?: boolean; activate?: boolean } = {}): number {
-    const view = new WebContentsView({ webPreferences: { ...TAB_WEB_PREFERENCES } })
+    const view = new WebContentsView({ webPreferences: this.pagePreferences })
     const id = this.attach(view, index, options.pinned ?? false, options.activate ?? true)
-    void view.webContents.loadURL(url ? resolveInput(url) : NEW_TAB_URL)
+    const startUrl = isIncognito(this.session) ? INCOGNITO_TAB_URL : NEW_TAB_URL
+    void view.webContents.loadURL(url ? resolveInput(url) : startUrl)
     return id
   }
 
@@ -146,7 +163,11 @@ export class TabManager extends EventEmitter<TabEvents> {
    * popup keeps its POST body, `window.name` and `window.opener` (form `target` popups need all three).
    */
   private adoptPopup(webContents: WebContents, index: number): void {
-    this.attach(new WebContentsView({ webContents, webPreferences: { ...TAB_WEB_PREFERENCES } }), index)
+    if (webContents.session !== this.session) {
+      webContents.close()
+      throw new Error('Popup session does not match its opener')
+    }
+    this.attach(new WebContentsView({ webContents, webPreferences: this.pagePreferences }), index)
   }
 
   /** Registers a view as a tab, wires its events and activates it. The caller loads its page. */
@@ -193,13 +214,15 @@ export class TabManager extends EventEmitter<TabEvents> {
       // A named window (`window.open(url, 'name')`, `<form target="name">`) or a POST must stay
       // the page's own popup: Electron creates it, so the POST body, window.name and opener survive,
       // and a later submit to the same name reuses it instead of opening another tab.
-      if (postBody || (frameName && frameName !== '_blank')) {
+      // Private tabs also keep ordinary web popups in their own partition, including about:blank.
+      const privatePopup = isIncognito(wc) && POPUP_URL.test(target)
+      if (privatePopup || postBody || (frameName && frameName !== '_blank')) {
         if (!POPUP_URL.test(target)) return { action: 'deny' }
         return {
           action: 'allow',
           // Tabs outlive the tab that opened them, as in Chrome.
           outlivesOpener: true,
-          overrideBrowserWindowOptions: { webPreferences: { ...TAB_WEB_PREFERENCES } },
+          overrideBrowserWindowOptions: { webPreferences: this.pagePreferences },
           createWindow: (options) => {
             // Electron requires the webContents it passes in; never load the URL again ourselves.
             const popup = (options as { webContents?: WebContents }).webContents
@@ -227,7 +250,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!tab) return
     const index = this.order.indexOf(id)
     const url = tab.wc.isDestroyed() ? '' : tab.wc.getURL()
-    if (url && !isNewTabUrl(url)) {
+    if (!isIncognito(this.session) && url && !isNewTabUrl(url)) {
       this.closed.push({ url, index, pinned: tab.pinned })
       if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
     }
@@ -420,7 +443,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     const tab = this.tabs.get(id)
     if (!tab) return null
     const wc = tab.view.webContents
-    if (isNewTabUrl(wc.getURL())) return null
+    if (isIncognito(wc) || isNewTabUrl(wc.getURL())) return null
     let text = ''
     let selection = ''
     let loading = false
@@ -458,10 +481,11 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   /** Closes every tab's page. Pages outlive their window otherwise (and keep playing audio, etc.). */
   dispose(): void {
-    for (const tab of this.tabs.values()) {
+    const pages = [...this.tabs.values()]
+    this.tabs.clear()
+    for (const tab of pages) {
       if (!tab.wc.isDestroyed()) tab.wc.close()
     }
-    this.tabs.clear()
     this.order = []
     this.activeId = null
   }
@@ -509,6 +533,7 @@ export class TabManager extends EventEmitter<TabEvents> {
   getState(): TabsState {
     return {
       activeId: this.activeId,
+      incognito: isIncognito(this.session),
       tabs: this.order.map((id) => this.toInfo(this.tabs.get(id)!))
     }
   }
@@ -534,7 +559,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (this.window.isDestroyed()) return
     const state = this.getState()
     this.onState(state)
-    if (this.onPinnedChange) {
+    if (this.onPinnedChange && !isIncognito(this.session)) {
       const pinned = JSON.stringify(state.tabs.filter((t) => t.pinned).map((t) => t.url))
       if (pinned !== this.lastPinned) {
         this.lastPinned = pinned
