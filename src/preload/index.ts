@@ -11,6 +11,7 @@ import {
   type UiCommand
 } from '@shared/types'
 import { THEME_IPC } from '@shared/theme'
+import { I18N_IPC, type LanguageState } from '@shared/i18n/ipc'
 import { HISTORY_IPC } from '@shared/history'
 import { translateApi } from './translate'
 import { downloadsApi } from './downloads'
@@ -26,6 +27,11 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
 let nextAskId = 0
 
 const api: BrowserApi = {
+  i18n: {
+    get: () => ipcRenderer.invoke(I18N_IPC.get),
+    set: (language) => ipcRenderer.invoke(I18N_IPC.set, language),
+    onChange: (listener) => listen<LanguageState>(I18N_IPC.changed, listener)
+  },
   theme: {
     get: () => ipcRenderer.invoke(THEME_IPC.get),
     select: (base) => ipcRenderer.invoke(THEME_IPC.select, base),

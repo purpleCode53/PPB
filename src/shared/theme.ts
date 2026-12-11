@@ -1,3 +1,5 @@
+import type { MessageKey } from './i18n'
+
 export const THEME_IPC = {
   get: 'theme:get',
   select: 'theme:select',
@@ -8,13 +10,14 @@ export const THEME_IPC = {
 
 export type BaseTheme = 'light' | 'dark'
 
+/** Customizable colors, by the message key that names them in the theme dialog. */
 export const THEME_COLORS = {
-  accent: '강조색',
-  toolbar: '툴바 배경',
-  tabbar: '탭 바 배경',
-  'active-tab': '활성 탭 배경',
-  sidebar: 'AI 패널 배경'
-} as const
+  accent: 'themeColor.accent',
+  toolbar: 'themeColor.toolbar',
+  tabbar: 'themeColor.tabbar',
+  'active-tab': 'themeColor.active-tab',
+  sidebar: 'themeColor.sidebar'
+} as const satisfies Record<string, MessageKey>
 
 export type ThemeColor = keyof typeof THEME_COLORS
 export type ThemeColors = Partial<Record<ThemeColor, string>>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PasswordList } from '@shared/types'
 import { errorMessage } from '../errorMessage'
+import { useT } from '../i18n'
 
 interface Props {
   onClose: () => void
@@ -8,6 +9,7 @@ interface Props {
 
 /** Saved logins: search, reveal, copy, delete; and the sites set to "never save". */
 export function PasswordManager({ onClose }: Props): React.JSX.Element {
+  const t = useT()
   const api = window.browser.passwords
   const [data, setData] = useState<PasswordList | null>(null)
   const [query, setQuery] = useState('')
@@ -32,7 +34,7 @@ export function PasswordManager({ onClose }: Props): React.JSX.Element {
     try {
       setStatus(await action())
     } catch (err) {
-      setStatus(errorMessage(err) ?? '알 수 없는 오류가 발생했습니다.')
+      setStatus(errorMessage(err) ?? t('error.unknown'))
     }
   }
 
@@ -43,19 +45,19 @@ export function PasswordManager({ onClose }: Props): React.JSX.Element {
         return null
       }
       const password = await api.reveal(id)
-      if (password === null) return '확인이 취소되어 비밀번호를 표시하지 않았습니다.'
+      if (password === null) return t('pwManager.revealCancelled')
       setRevealed((r) => ({ ...r, [id]: password }))
       return null
     })
 
   const copy = (id: string): Promise<void> =>
-    run(async () => ((await api.copy(id)) ? '비밀번호를 클립보드에 복사했습니다.' : '확인이 취소되었습니다.'))
+    run(async () => ((await api.copy(id)) ? t('pwManager.copied') : t('pwManager.cancelled')))
 
   const remove = (id: string, label: string): Promise<void> =>
     run(async () => {
-      if (!window.confirm(`${label} 비밀번호를 삭제할까요?`)) return null
+      if (!window.confirm(t('pwManager.deleteQuestion', { label }))) return null
       await api.remove(id)
-      return '삭제했습니다.'
+      return t('pwManager.deleted')
     })
 
   const logins = useMemo(() => {
@@ -66,21 +68,21 @@ export function PasswordManager({ onClose }: Props): React.JSX.Element {
 
   return (
     <div className="pw-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pw-dialog" role="dialog" aria-label="비밀번호 관리자">
+      <div className="pw-dialog" role="dialog" aria-label={t('pwManager.title')}>
         <header>
-          <span>비밀번호 관리자</span>
-          <button className="pw-close" onClick={onClose} aria-label="닫기">
+          <span>{t('pwManager.title')}</span>
+          <button className="pw-close" onClick={onClose} aria-label={t('common.close')}>
             ✕
           </button>
         </header>
         {data && !data.available && (
-          <p className="pw-warning">이 기기에서는 OS 키체인 암호화를 쓸 수 없어 비밀번호를 저장하지 않습니다.</p>
+          <p className="pw-warning">{t('pwManager.unavailable')}</p>
         )}
         <input
           className="pw-search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="사이트 또는 사용자 이름 검색"
+          placeholder={t('pwManager.searchPlaceholder')}
           autoFocus
           spellCheck={false}
         />
@@ -88,8 +90,8 @@ export function PasswordManager({ onClose }: Props): React.JSX.Element {
           {data && logins.length === 0 && (
             <p className="pw-empty">
               {data.logins.length === 0
-                ? '저장된 비밀번호가 없습니다. 사이트에 로그인하면 저장할지 물어봅니다.'
-                : '검색 결과가 없습니다.'}
+                ? t('pwManager.empty')
+                : t('pwManager.noResults')}
             </p>
           )}
           {logins.map((login) => {
@@ -100,12 +102,12 @@ export function PasswordManager({ onClose }: Props): React.JSX.Element {
                 <span className="pw-site" title={login.origin}>
                   {site}
                 </span>
-                <span className="pw-user">{login.username || '(사용자 이름 없음)'}</span>
+                <span className="pw-user">{login.username || t('passwords.noUsername')}</span>
                 <span className="pw-secret">{shown ?? '••••••••'}</span>
-                <button onClick={() => void toggleReveal(login.id)}>{shown !== undefined ? '숨기기' : '보기'}</button>
-                <button onClick={() => void copy(login.id)}>복사</button>
-                <button className="danger" onClick={() => void remove(login.id, `${site} (${login.username || '이름 없음'})`)}>
-                  삭제
+                <button onClick={() => void toggleReveal(login.id)}>{shown !== undefined ? t('pwManager.hide') : t('pwManager.show')}</button>
+                <button onClick={() => void copy(login.id)}>{t('common.copy')}</button>
+                <button className="danger" onClick={() => void remove(login.id, `${site} (${login.username || t('pwManager.noName')})`)}>
+                  {t('common.delete')}
                 </button>
               </div>
             )
@@ -113,11 +115,11 @@ export function PasswordManager({ onClose }: Props): React.JSX.Element {
         </div>
         {!!data?.neverSave.length && (
           <section className="pw-never">
-            <h3>저장 안 함으로 설정한 사이트</h3>
+            <h3>{t('pwManager.neverSaveHeading')}</h3>
             {data.neverSave.map((origin) => (
               <div className="pw-row" key={origin}>
                 <span className="pw-site">{origin.replace(/^https?:\/\//, '')}</span>
-                <button onClick={() => void api.removeNeverSave(origin)}>목록에서 제거</button>
+                <button onClick={() => void api.removeNeverSave(origin)}>{t('pwManager.removeFromList')}</button>
               </div>
             ))}
           </section>

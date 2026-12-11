@@ -32,7 +32,8 @@ async function launch() {
     executablePath: electronPath,
     args: [join(REPO, 'out/main/index.js'), `--user-data-dir=${userData}`],
     cwd: REPO,
-    env: { ...process.env, PPB_TRANSLATE_MAX_CHARS: '6000' }
+    // Korean UI (and so a Korean default target): the checks below expect it.
+    env: { ...process.env, PPB_TRANSLATE_MAX_CHARS: '6000', PPB_LANGUAGE: 'ko' }
   })
   const ui = await app.firstWindow()
   await ui.waitForSelector('.toolbar')

@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import './PanelDock.css'
+import type { MessageKey } from '@shared/i18n'
+import { useT } from '../i18n'
 
 const sides = ['left', 'right', 'top', 'bottom'] as const
 type Side = (typeof sides)[number]
-const labels: Record<Side, string> = {
-  left: '왼쪽에 두기',
-  right: '오른쪽에 두기',
-  top: '위에 두기',
-  bottom: '아래에 두기'
+const labels: Record<Side, MessageKey> = {
+  left: 'dock.left',
+  right: 'dock.right',
+  top: 'dock.top',
+  bottom: 'dock.bottom'
 }
 const storageKey = 'ppb.aiPanelDock'
 const defaults = { left: 380, right: 380, top: 280, bottom: 280 }
@@ -125,6 +127,7 @@ export function usePanelDock(area: RefObject<HTMLDivElement | null>) {
 }
 
 export function PanelDockControl({ dock }: { dock: ReturnType<typeof usePanelDock> }): React.JSX.Element {
+  const t = useT()
   const [menuOpen, setMenuOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -182,9 +185,9 @@ export function PanelDockControl({ dock }: { dock: ReturnType<typeof usePanelDoc
         ref={button}
         type="button"
         className="panel-dock-grip"
-        aria-label="AI 패널 위치"
+        aria-label={t('dock.grip')}
         aria-expanded={menuOpen}
-        title="끌어서 AI 패널 이동 · 클릭하면 위치 선택"
+        title={t('dock.gripTitle')}
         onClick={(event) => {
           if (event.detail === 0 || !dragged.current) setMenuOpen((open) => !open)
         }}
@@ -217,17 +220,17 @@ export function PanelDockControl({ dock }: { dock: ReturnType<typeof usePanelDoc
         <span aria-hidden="true" />
       </button>
       <span className="panel-dock-status" role="status">
-        {preview && (preview.side ? labels[preview.side] : '현재 위치 유지')}
+        {preview && (preview.side ? t(labels[preview.side]) : t('dock.keep'))}
       </span>
       {menuOpen && (
-        <div className="panel-dock-menu" role="group" aria-label="AI 패널 배치">
+        <div className="panel-dock-menu" role="group" aria-label={t('dock.menu')}>
           {sides.map((side) => (
             <button key={side} type="button" aria-current={dock.side === side ? true : undefined} onClick={() => {
               dock.move(side)
               setMenuOpen(false)
               button.current?.focus()
             }}>
-              {labels[side]}
+              {t(labels[side])}
             </button>
           ))}
         </div>

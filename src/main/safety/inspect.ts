@@ -1,4 +1,5 @@
 import type { RiskKind } from '@shared/types'
+import { text, translate, type LocalText, type MessageKey } from '@shared/i18n'
 
 /**
  * What PPB sees at the spot an agent is about to click or type, read from the live page in an
@@ -177,11 +178,14 @@ export const INSPECT_SOURCE = String(function inspect(mode: string, x: number, y
   return JSON.stringify(info)
 })
 
-/** A risky action as PPB describes it to the user. */
+/**
+ * A risky action as PPB describes it. Title and reason stay messages (LocalText): the agent is told
+ * in Korean, as before the UI had other languages, and the user sees them in the UI language.
+ */
 export interface Risk {
   kind: RiskKind
-  title: string
-  reason: string
+  title: LocalText
+  reason: LocalText
   origin: string
   target?: string
   details?: string[]
@@ -192,33 +196,25 @@ export interface Risk {
 }
 
 // Labels of controls that commit something. Matched against what the page shows, not the agent's words.
-const PAY = /결제|구매|주문|구입|지불|송금|이체|후원|기부|충전|구독|pay\b|payment|checkout|check out|buy|purchase|place (your )?order|order now|donate|subscribe|transfer/i
-const SEND = /보내기|전송|발송|게시|등록|올리기|작성 ?완료|답장|답글|댓글|\bsend\b|\bpost\b|publish|tweet|reply|comment/i
-const LOGIN = /로그인|log ?in|sign ?in|인증하기|\bverify\b/i
-const DELETE = /삭제|탈퇴|해지|\bdelete\b|deactivate|close account|remove account/i
-const DOWNLOAD = /다운로드|내려받기|download/i
-const MESSAGE_FIELD = /메시지|메세지|댓글|답장|답글|채팅|message|comment|reply|chat|write|tweet|post/i
+const PAY = /결제|구매|주문|구입|지불|송금|이체|후원|기부|충전|구독|pay\b|payment|checkout|check out|buy|purchase|place (your )?order|order now|donate|subscribe|transfer/i // i18n-ignore: page text pattern
+const SEND = /보내기|전송|발송|게시|등록|올리기|작성 ?완료|답장|답글|댓글|\bsend\b|\bpost\b|publish|tweet|reply|comment/i // i18n-ignore: page text pattern
+const LOGIN = /로그인|log ?in|sign ?in|인증하기|\bverify\b/i // i18n-ignore: page text pattern
+const DELETE = /삭제|탈퇴|해지|\bdelete\b|deactivate|close account|remove account/i // i18n-ignore: page text pattern
+const DOWNLOAD = /다운로드|내려받기|download/i // i18n-ignore: page text pattern
+const MESSAGE_FIELD = /메시지|메세지|댓글|답장|답글|채팅|message|comment|reply|chat|write|tweet|post/i // i18n-ignore: page text pattern
 
-const KIND_LABEL: Record<RiskKind, string> = {
-  payment: '결제·구매',
-  send: '메시지·글 전송',
-  login: '로그인',
-  password: '비밀번호 입력',
-  submit: '폼 제출',
-  delete: '삭제·해지',
-  upload: '파일 업로드',
-  download: '파일 다운로드',
-  dialog: '확인 대화상자 수락',
-  frame: '다른 사이트 프레임 조작',
-  script: '페이지 스크립트 실행',
-  navigate: '새 사이트로 이동'
-}
+const kindKey = (kind: RiskKind): MessageKey => `riskKind.${kind}`
+const KIND_LABEL = (kind: RiskKind): LocalText => text(kindKey(kind))
 
+/** The kind as the agent is told it (Korean, unchanged by the UI language). */
 export function kindLabel(kind: RiskKind): string {
-  return KIND_LABEL[kind]
+  return translate('ko', kindKey(kind))
 }
 
 const quote = (s: string): string => (s ? `'${s.length > 60 ? s.slice(0, 60) + '…' : s}'` : '')
+/** Text from the page, quoted, with an optional label attached to a message (`… · 'label'`). */
+const withLabel = (plain: MessageKey, labelled: MessageKey, label: string, params?: LocalText['params']): LocalText =>
+  label ? text(labelled, { ...params, label: quote(label) }) : text(plain, params)
 
 function originOf(url: string): string {
   try {
@@ -237,21 +233,35 @@ function byLabel(text: string): RiskKind | null {
   return null
 }
 
-function elementName(t: TargetInfo): string {
-  const what =
-    t.tag === 'a' ? '링크' : t.tag === 'button' || t.role === 'button' || t.submit ? '버튼' : t.tag === 'input' ? '입력란' : '요소'
-  return `${quote(t.text || t.ownText) || '이름 없는'} ${what}`
+function elementName(t: TargetInfo): LocalText {
+  const what: MessageKey =
+    t.tag === 'a' ? 'risk.link' : t.tag === 'button' || t.role === 'button' || t.submit ? 'risk.button' : t.tag === 'input' ? 'risk.field' : 'risk.element'
+  return text('risk.elementName', { name: quote(t.text || t.ownText) || text('risk.unnamed'), what: text(what) })
 }
 
 /** Submitting a form, by click or Enter: what it commits, or null for a plain search-like GET form. */
-function formRisk(t: TargetInfo, label: string, how: string): Risk | null {
+function formRisk(t: TargetInfo, label: string, how: LocalText | string): Risk | null {
   const action = t.formAction
   const target = action && originOf(action) !== t.origin ? originOf(action) || action : undefined
   const base = { origin: t.origin, target, key: `form|${t.origin}|${action}|${label}` }
-  if (t.formHasPassword) return { ...base, kind: 'login', title: `로그인 폼 제출 (${how})`, reason: '비밀번호 칸이 있는 폼 제출' }
+  if (t.formHasPassword) return { ...base, kind: 'login', title: text('risk.loginFormTitle', { how }), reason: text('risk.loginFormReason') }
   const kind = byLabel(label)
-  if (kind) return { ...base, kind, title: `${quote(label)} 제출 (${how})`, reason: `제출 버튼 문구가 ${KIND_LABEL[kind]}로 보임` }
-  if (t.formMethod === 'post') return { ...base, kind: 'submit', title: `폼 제출 (${how})${label ? ` · ${quote(label)}` : ''}`, reason: 'POST 폼 제출 (서버에 데이터를 보냄)' }
+  if (kind) {
+    return {
+      ...base,
+      kind,
+      title: text('risk.labelSubmitTitle', { label: quote(label), how }),
+      reason: text('risk.submitLabelReason', { kind: KIND_LABEL(kind) })
+    }
+  }
+  if (t.formMethod === 'post') {
+    return {
+      ...base,
+      kind: 'submit',
+      title: withLabel('risk.postFormTitle', 'risk.postFormTitleLabel', label, { how }),
+      reason: text('risk.postFormReason')
+    }
+  }
   // GET forms are searches and filters: the result is just a page to look at.
   return null
 }
@@ -261,8 +271,8 @@ export function clickRisk(t: TargetInfo): Risk | null {
   if (t.crossFrame) {
     return {
       kind: 'frame',
-      title: `다른 사이트(${t.crossFrame}) 프레임 안 클릭`,
-      reason: 'PPB가 안을 볼 수 없는 다른 출처 프레임이라 무엇을 누르는지 확인할 수 없음 (결제·로그인 위젯일 수 있음)',
+      title: text('risk.frameClickTitle', { site: t.crossFrame }),
+      reason: text('risk.frameClickReason'),
       origin: t.origin,
       target: t.crossFrame,
       key: `frame|${t.crossFrame}`
@@ -273,8 +283,8 @@ export function clickRisk(t: TargetInfo): Risk | null {
     if (t.download || DOWNLOAD.test(t.text)) {
       return {
         kind: 'download',
-        title: `${elementName(t)} 클릭 (다운로드)`,
-        reason: t.download ? 'download 속성이 있는 링크' : '다운로드 링크로 보임',
+        title: text('risk.downloadClickTitle', { element: elementName(t) }),
+        reason: text(t.download ? 'risk.downloadAttributeReason' : 'risk.downloadLinkReason'),
         origin: t.origin,
         target: originOf(t.href) !== t.origin ? originOf(t.href) : undefined,
         details: [t.href],
@@ -283,20 +293,26 @@ export function clickRisk(t: TargetInfo): Risk | null {
     }
     return null // a plain link is a navigation
   }
-  if (t.submit) return formRisk(t, t.text, '클릭')
+  if (t.submit) return formRisk(t, t.text, text('risk.click'))
   const label = t.interactive ? t.text : t.ownText
   const kind = label ? byLabel(label) : null
   if (kind) {
     return {
       kind,
-      title: `${elementName(t)} 클릭`,
-      reason: `버튼 문구가 ${KIND_LABEL[kind]}로 보임`,
+      title: text('risk.clickTitle', { element: elementName(t) }),
+      reason: text('risk.buttonLabelReason', { kind: KIND_LABEL(kind) }),
       origin: t.origin,
       key: `click|${t.origin}|${t.tag}|${label}`
     }
   }
   if (DOWNLOAD.test(label)) {
-    return { kind: 'download', title: `${elementName(t)} 클릭`, reason: '다운로드 버튼으로 보임', origin: t.origin, key: `download|${t.origin}|${label}` }
+    return {
+      kind: 'download',
+      title: text('risk.clickTitle', { element: elementName(t) }),
+      reason: text('risk.downloadButtonReason'),
+      origin: t.origin,
+      key: `download|${t.origin}|${label}`
+    }
   }
   return null
 }
@@ -306,8 +322,8 @@ export function typeRisk(t: TargetInfo): Risk | null {
   if (t.crossFrame) {
     return {
       kind: 'frame',
-      title: `다른 사이트(${t.crossFrame}) 프레임에 입력`,
-      reason: 'PPB가 안을 볼 수 없는 다른 출처 프레임 (카드·로그인 입력일 수 있음)',
+      title: text('risk.frameTypeTitle', { site: t.crossFrame }),
+      reason: text('risk.frameTypeReason'),
       origin: t.origin,
       target: t.crossFrame,
       key: `frame-type|${t.crossFrame}`
@@ -316,8 +332,8 @@ export function typeRisk(t: TargetInfo): Risk | null {
   if (t.password) {
     return {
       kind: 'password',
-      title: `비밀번호 칸에 입력${t.fieldLabel ? ` · ${quote(t.fieldLabel)}` : ''}`,
-      reason: 'type=password 입력란',
+      title: withLabel('risk.passwordTitle', 'risk.passwordTitleLabel', t.fieldLabel),
+      reason: text('risk.passwordReason'),
       origin: t.origin,
       key: `password|${t.origin}|${t.key}`
     }
@@ -325,8 +341,8 @@ export function typeRisk(t: TargetInfo): Risk | null {
   if (t.card) {
     return {
       kind: 'payment',
-      title: `카드 정보 칸에 입력${t.fieldLabel ? ` · ${quote(t.fieldLabel)}` : ''}`,
-      reason: '카드 번호·보안 코드 입력란 (autocomplete cc-*)',
+      title: withLabel('risk.cardTitle', 'risk.cardTitleLabel', t.fieldLabel),
+      reason: text('risk.cardReason'),
       origin: t.origin,
       key: `card|${t.origin}|${t.key}`
     }
@@ -343,8 +359,8 @@ export function keyRisk(t: TargetInfo, key: 'Enter' | ' '): Risk | null {
   if (t.multiline) {
     return {
       kind: 'send',
-      title: `입력란에서 Enter${t.fieldLabel ? ` · ${quote(t.fieldLabel)}` : ''}`,
-      reason: '여러 줄 입력란(채팅·댓글 등)에서는 Enter가 바로 전송할 수 있음',
+      title: withLabel('risk.enterTitle', 'risk.enterTitleLabel', t.fieldLabel),
+      reason: text('risk.enterMultilineReason'),
       origin: t.origin,
       key: `enter|${t.origin}|${t.key}|${t.fieldLabel}`
     }
@@ -353,8 +369,8 @@ export function keyRisk(t: TargetInfo, key: 'Enter' | ' '): Risk | null {
   if (t.editable && MESSAGE_FIELD.test(t.fieldLabel)) {
     return {
       kind: 'send',
-      title: `메시지 입력란에서 Enter · ${quote(t.fieldLabel)}`,
-      reason: '메시지·댓글 입력란의 Enter는 전송일 수 있음',
+      title: text('risk.enterMessageTitle', { label: quote(t.fieldLabel) }),
+      reason: text('risk.enterMessageReason'),
       origin: t.origin,
       key: `enter|${t.origin}|${t.key}|${t.fieldLabel}`
     }

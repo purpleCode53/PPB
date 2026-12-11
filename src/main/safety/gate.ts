@@ -3,6 +3,11 @@ import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { IPC, type AiAgentId, type ConfirmAnswer, type ConfirmRequest } from '@shared/types'
 import { kindLabel, type Risk } from './inspect'
+import { resolveText, text, type LocalText } from '@shared/i18n'
+import { getLanguage } from '../i18n'
+
+/** Risks are described to the agent in Korean whatever the UI language (unchanged agent instructions). */
+const forAgent = (value: LocalText): string => resolveText('ko', value)
 import { siteOf, sitesInText } from './sites'
 import type { ToolReview, ToolReviewOptions } from '../ai/provider'
 
@@ -114,7 +119,7 @@ export class SafetyGate {
       call.asks.set(key, asked)
     }
     return (
-      `PPB stopped this action until the user confirms it: ${kindLabel(risk.kind)} — ${risk.title}.` +
+      `PPB stopped this action until the user confirms it: ${kindLabel(risk.kind)} — ${forAgent(risk.title)}.` +
       (call ? '' : ' (No confirmation could be shown for this client.)')
     )
   }
@@ -137,7 +142,7 @@ export class SafetyGate {
     if (!call || call.id !== msg.call || call.asks.size === 0) return { t: 'decision', call: msg.call, action: 'pass' }
     const results = await Promise.all(call.asks.values())
     const denied = results.find((r) => !r.answer.allow)
-    if (denied) return { t: 'decision', call: msg.call, action: 'deny', message: deniedMessage(denied.risk.title, denied.answer) }
+    if (denied) return { t: 'decision', call: msg.call, action: 'deny', message: deniedMessage(forAgent(denied.risk.title), denied.answer) }
     // Approved. If the call failed before the approved input got through, run it again; if it went
     // through and the call still failed, running it again could repeat the action, so don't.
     if (msg.isError && !call.used) {
@@ -184,7 +189,7 @@ export class SafetyGate {
    * Going to `url` (navigate, a link, a form) from a page of `origin`: null when it stays within
    * the scope, else a `navigate` risk. Data in the URL toward a new site is called out.
    */
-  navigation(agent: AiAgentId, origin: string, url: string, how: string): Risk | null {
+  navigation(agent: AiAgentId, origin: string, url: string, how: LocalText): Risk | null {
     const site = siteOf(url)
     if (!site || this.inScope(agent, site)) return null
     let target = url
@@ -198,11 +203,8 @@ export class SafetyGate {
     }
     return {
       kind: 'navigate',
-      title: `처음 가는 사이트(${site})로 이동 · ${how}`,
-      reason:
-        '열려 있는 탭과 질문에 없는 사이트' +
-        (data ? ' · 주소에 데이터(쿼리)가 담겨 있어 그 사이트로 정보가 전달됨' : '') +
-        ' — 페이지에 숨은 지시로 다른 사이트에 정보를 보내려는 것일 수 있음',
+      title: text('risk.navigateTitle', { site, how }),
+      reason: text(data ? 'risk.navigateDataReason' : 'risk.navigateReason'),
       origin,
       target,
       details: [url.length > 500 ? url.slice(0, 500) + '…' : url],
@@ -279,19 +281,20 @@ export class SafetyGate {
     const name = tool.replace(/^mcp__browser__/, '')
     const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
     if (!name.startsWith('browser_') || name === 'browser_run_code_unsafe') {
-      return { allow: false, reason: `${tool} 도구는 PPB에서 쓸 수 없습니다.` }
+      return { allow: false, reason: `${tool} 도구는 PPB에서 쓸 수 없습니다.` } // i18n-ignore: told to the agent
     }
     if (name === 'browser_evaluate') {
       const code = typeof args.function === 'string' ? args.function : ''
       const answer = await this.ask(agent, {
         kind: 'script',
-        title: `페이지에서 스크립트 실행${typeof args.element === 'string' ? ` · '${args.element}'` : ''}`,
-        reason: '스크립트는 폼 제출, 다른 사이트로 데이터 전송, 입력값 읽기를 모두 할 수 있음',
+        title:
+          typeof args.element === 'string' ? text('risk.scriptTitleElement', { element: args.element }) : text('risk.scriptTitle'),
+        reason: text('risk.scriptReason'),
         origin: '',
         details: code ? [code.length > 1500 ? code.slice(0, 1500) + '\n…' : code] : undefined,
         key: `script|${code}`
       }, name)
-      return answer.allow ? answer : { allow: false, reason: deniedMessage('스크립트 실행', answer) }
+      return answer.allow ? answer : { allow: false, reason: deniedMessage('스크립트 실행', answer) } // i18n-ignore: told to the agent
     }
     // Files from this computer: over a CDP connection Playwright hands their contents to the page
     // itself (not DOM.setFileInputFiles), so the paths are checked here, before anything is read.
@@ -299,13 +302,13 @@ export class SafetyGate {
     if ((name === 'browser_file_upload' || name === 'browser_drop') && paths.length) {
       const answer = await this.ask(agent, {
         kind: 'upload',
-        title: `내 컴퓨터의 파일 ${paths.length}개를 페이지에 ${name === 'browser_drop' ? '끌어 놓기' : '올리기'}`,
-        reason: '파일 내용이 지금 탭의 사이트로 전송될 수 있음',
+        title: text(name === 'browser_drop' ? 'risk.localDropTitle' : 'risk.localUploadTitle', { count: paths.length }),
+        reason: text('risk.localUploadReason'),
         origin: this.pageOrigin?.() ?? '',
         details: paths.map((p) => `${basename(p)}  (${p})`),
         key: `upload|${paths.join('|')}`
       }, name)
-      return answer.allow ? answer : { allow: false, reason: deniedMessage('파일 업로드', answer) }
+      return answer.allow ? answer : { allow: false, reason: deniedMessage('파일 업로드', answer) } // i18n-ignore: told to the agent
     }
     return { allow: true }
   }
@@ -314,17 +317,18 @@ export class SafetyGate {
 
   private ask(agent: AiAgentId, risk: Risk, tool?: string): Promise<ConfirmAnswer> {
     const ui = this.ui()
-    if (!ui || ui.isDestroyed()) return Promise.resolve({ allow: false, reason: 'PPB 창이 없어 사용자에게 물을 수 없습니다.' })
+    if (!ui || ui.isDestroyed()) return Promise.resolve({ allow: false, reason: 'PPB 창이 없어 사용자에게 물을 수 없습니다.' }) // i18n-ignore: told to the agent
     const request: ConfirmRequest = {
       id: randomBytes(8).toString('hex'),
       agent,
       kind: risk.kind,
-      title: risk.title,
+      // The card is in the UI language; the agent still gets the Korean text (forAgent).
+      title: resolveText(getLanguage(), risk.title),
       origin: risk.origin,
       target: risk.target,
       details: risk.details,
       tool: tool ?? this.calls.get(agent)?.tool,
-      reason: risk.reason
+      reason: resolveText(getLanguage(), risk.reason)
     }
     return new Promise((resolve) => {
       this.waiting.set(request.id, { request, resolve })
@@ -353,7 +357,7 @@ export class SafetyGate {
 
   /** The agent's answer ended: approvals don't carry over to the next question. */
   endTurn(agent: AiAgentId): void {
-    this.cancel('답변이 끝났습니다.', agent)
+    this.cancel('답변이 끝났습니다.', agent) // i18n-ignore: told to the agent
     this.permits.delete(agent)
     this.calls.delete(agent)
   }

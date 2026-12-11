@@ -13,7 +13,9 @@ import {
   type WebContents
 } from 'electron'
 
+import type { MessageKey } from '@shared/i18n'
 import { isIncognito } from './incognito'
+import { t } from './i18n'
 
 /**
  * App-wide Electron hardening. Web pages run in sandboxed tabs without a preload; only the UI
@@ -162,12 +164,12 @@ export function onFromTab(channel: string, listener: (sender: TabSender, ...args
 const ALWAYS_ALLOWED = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write'])
 
 /** Worth asking the user about; everything not listed here or above is denied. */
-const ASK_LABELS: Record<string, string> = {
-  media: '카메라/마이크',
-  geolocation: '위치 정보',
-  notifications: '알림',
-  'clipboard-read': '클립보드 읽기',
-  midiSysex: 'MIDI 기기'
+const ASK_LABELS: Record<string, MessageKey> = {
+  media: 'permission.media',
+  geolocation: 'permission.geolocation',
+  notifications: 'permission.notifications',
+  'clipboard-read': 'permission.clipboardRead',
+  midiSysex: 'permission.midiSysex'
 }
 
 function originOf(url: string): string {
@@ -181,9 +183,8 @@ function originOf(url: string): string {
 export function installPermissionHandlers(ses: Session): () => void {
   const decisions = new Map<string, boolean>()
   let closed = false
-  const detail = isIncognito(ses)
-    ? '허용하면 이 시크릿 창을 닫을 때까지 기억합니다.'
-    : '허용하면 이 앱을 다시 시작할 때까지 기억합니다.'
+  // Read when asking, so a language change applies to the next question.
+  const detail = (): string => (isIncognito(ses) ? t('permission.rememberIncognito') : t('permission.remember'))
 
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (closed) return callback(false)
@@ -204,13 +205,13 @@ export function installPermissionHandlers(ses: Session): () => void {
     const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? []
     const what =
       permission === 'media' && mediaTypes.length
-        ? mediaTypes.map((t) => (t === 'video' ? '카메라' : '마이크')).join(', ')
-        : label
+        ? mediaTypes.map((m) => t(m === 'video' ? 'permission.camera' : 'permission.microphone')).join(t('permission.listSeparator'))
+        : t(label)
     const key = `${origin} ${permission}:${mediaTypes.slice().sort().join(',')}`
     const known = decisions.get(key)
     if (known !== undefined) return callback(known)
 
-    void ask(contents, `${origin}에서 ${what} 사용 권한을 요청합니다.`, detail)
+    void ask(contents, t('permission.request', { origin, what }), detail())
       .then((allowed) => {
         if (!closed) decisions.set(key, allowed)
         callback(!closed && allowed)
@@ -241,7 +242,7 @@ function ask(contents: WebContents, message: string, detail: string): Promise<bo
     BrowserWindow.getAllWindows().find((window) => window.webContents.session === contents.session)
   const options: Electron.MessageBoxOptions = {
     type: 'question',
-    buttons: ['차단', '허용'],
+    buttons: [t('permission.block'), t('permission.allow')],
     defaultId: 0,
     cancelId: 0,
     message,
@@ -263,7 +264,7 @@ export async function confirmOpenExternal(contents: WebContents, url: string): P
   const scheme = url.slice(0, url.indexOf(':'))
   const allowed = await ask(
     contents,
-    `이 링크를 외부 앱으로 여시겠습니까? (${scheme}:)`,
+    t('permission.openExternal', { scheme }),
     url.length > 200 ? `${url.slice(0, 200)}…` : url
   )
   return allowed

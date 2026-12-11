@@ -6,7 +6,9 @@ import { ClaudeCliProvider, type CliAgentOptions } from './claudeCli'
 import { CodexCliProvider } from './codexCli'
 import { findCli } from './findCli'
 import { setAnswering } from './models'
-import { BUSY, type AiProvider, type AskRequest, type AskResult, type BrowserAccess } from './provider'
+import { type AiProvider, type AskRequest, type AskResult, type BrowserAccess } from './provider'
+import type { MessageKey } from '@shared/i18n'
+import { t } from '../i18n'
 
 export type { AiAgentId, AiProvider, BrowserAccess } from './provider'
 
@@ -18,7 +20,7 @@ interface AgentSpec {
   id: AiAgentId
   label: string
   binary: string
-  setupHint: string
+  setupHint: MessageKey
   settings: (s: ReturnType<typeof loadSettings>['ai']) => CliAgentSettings
   create: (options: CliAgentOptions) => AiProvider
 }
@@ -28,7 +30,7 @@ const AGENTS: AgentSpec[] = [
     id: 'claude',
     label: 'Claude',
     binary: 'claude',
-    setupHint: 'Claude Code 설치 후 터미널에서 `claude` 실행해 로그인 (https://claude.com/claude-code)',
+    setupHint: 'ai.setupHintClaude',
     settings: (ai) => ai.claude,
     create: (options) => new ClaudeCliProvider(options)
   },
@@ -36,7 +38,7 @@ const AGENTS: AgentSpec[] = [
     id: 'codex',
     label: 'Codex',
     binary: 'codex',
-    setupHint: '`npm i -g @openai/codex` 설치 후 터미널에서 `codex login`',
+    setupHint: 'ai.setupHintCodex',
     settings: (ai) => ai.codex,
     create: (options) => new CodexCliProvider(options)
   }
@@ -49,7 +51,7 @@ export function listAgents(): AiAgentsState {
     id: spec.id,
     label: spec.label,
     available: findCli(spec.binary, spec.settings(ai).path) !== null,
-    setupHint: spec.setupHint,
+    setupHint: t(spec.setupHint),
     // Both CLIs take images: Claude as stream-json image blocks, Codex app-server as image input.
     images: true
   }))
@@ -80,12 +82,10 @@ class AgentHub implements AiProvider {
   async ask(request: AskRequest): Promise<AskResult> {
     const settings = loadSettings().ai
     const id = request.agent ?? settings.defaultAgent
-    if (this.answering.has(id)) throw new Error(BUSY)
+    if (this.answering.has(id)) throw new Error(t('ai.busy'))
     const other = [...this.answering][0]
     if (other) {
-      throw new Error(
-        `${agentLabel(other)}가 브라우저를 사용해 답변하는 중입니다. 답변이 끝나거나 중지한 뒤 ${agentLabel(id)}에게 질문하세요.`
-      )
+      throw new Error(t('ai.otherAgentBusy', { other: agentLabel(other), agent: agentLabel(id) }))
     }
     const provider = this.provider(id, settings)
     this.answering.add(id)
@@ -104,7 +104,7 @@ class AgentHub implements AiProvider {
     let provider = this.providers.get(id)
     if (!provider) {
       const spec = AGENTS.find((a) => a.id === id)
-      if (!spec) throw new Error(`알 수 없는 AI 에이전트: ${id}`)
+      if (!spec) throw new Error(t('ai.unknownAgent', { id }))
       const { path } = spec.settings(settings)
       provider = spec.create({
         path,

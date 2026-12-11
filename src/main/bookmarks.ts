@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isBookmarkFolder, type Bookmark, type BookmarkFolder, type BookmarkNode } from '@shared/types'
+import { t } from './i18n'
 
 /** Favicons above this size (long `data:` URLs) aren't worth keeping in the file. */
 const MAX_FAVICON_LENGTH = 8_000
@@ -123,7 +124,7 @@ export class BookmarkStore {
 
   /** Adds a folder to the bar before `beforeId` (a bar entry; anything else means the end). */
   createFolder(title: string, beforeId: string | null): string | null {
-    const name = cleanTitle(title) || '새 폴더'
+    const name = cleanTitle(title) || t('bookmarks.newFolderName')
     const folder: BookmarkFolder = { id: randomUUID(), kind: 'folder', title: name }
     const before = beforeId ? this.items.findIndex((b) => b.id === beforeId && !parentOf(b)) : -1
     if (before < 0) this.items.push(folder)

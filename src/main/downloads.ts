@@ -6,6 +6,7 @@ import { DOWNLOAD_IPC, type DownloadEntry, type DownloadOpenResult, type Downloa
 import { readJson, writeJson } from './bookmarks'
 import { isIncognito } from './incognito'
 import { handle } from './security'
+import { t } from './i18n'
 
 /**
  * Download history: every download the tabs start, kept in `<userData>/downloads.json`.
@@ -311,11 +312,11 @@ async function open(win: BrowserWindow | null, id: unknown): Promise<DownloadOpe
   if (isExecutable(path)) {
     const options: Electron.MessageBoxOptions = {
       type: 'warning',
-      buttons: ['취소', '열기'],
+      buttons: [t('common.cancel'), t('common.open')],
       defaultId: 0,
       cancelId: 0,
-      message: `"${basename(path)}" 파일은 프로그램을 실행하거나 설치할 수 있습니다. 열까요?`,
-      detail: `믿을 수 있는 곳에서 받은 파일만 여세요.\n\n출처: ${clip(entry.url, 300)}\n위치: ${path}`
+      message: t('downloads.openExecutableQuestion', { name: basename(path) }),
+      detail: t('downloads.openExecutableDetail', { url: clip(entry.url, 300), path })
     }
     const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
     if (response !== 1) return 'cancelled'

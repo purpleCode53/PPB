@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { normalizeTheme, type ThemeSettings } from '@shared/theme'
+import { isLanguage, type Language } from '@shared/i18n'
 import type { AiAgentId } from '@shared/types'
 import { MODEL_ENV, isValidModel } from '@shared/aiModels'
 
@@ -19,6 +20,8 @@ export interface CliAgentSettings {
 
 export interface Settings {
   theme: ThemeSettings
+  /** UI language (`ko`, `en`, …). Unset until the user picks one; PPB then follows the system language. */
+  language?: Language
   ai: {
     /** Agent the AI panel starts with. */
     defaultAgent: AiAgentId
@@ -105,7 +108,9 @@ export function loadSettings(): Settings {
   const ai: Settings['ai'] = { defaultAgent, claude, codex }
   const automation = { ...DEFAULTS.automation, ...file.automation }
   if (process.env.PPB_AUTOMATION_EXPOSE) automation.exposeEndpoint = process.env.PPB_AUTOMATION_EXPOSE === '1'
-  return { ...DEFAULTS, ...file, ai, automation, theme: normalizeTheme(file.theme) }
+  // PPB_LANGUAGE pins the UI language (tests, screenshots); otherwise only an allowed value counts.
+  const language = envLanguage() ?? (isLanguage(file.language) ? file.language : undefined)
+  return { ...DEFAULTS, ...file, ai, automation, theme: normalizeTheme(file.theme), language }
 }
 
 /** Writes the settings file; other preferences stay as written, including values overridden by environment variables. */
@@ -115,6 +120,16 @@ function writeSettingsFile(file: SettingsFile): void {
   const temporary = `${path}.${process.pid}.tmp`
   writeFileSync(temporary, JSON.stringify(file, null, 2), { mode: 0o600 })
   renameSync(temporary, path)
+}
+
+/** The UI language from PPB_LANGUAGE, if set to an allowed value. It wins over and locks the saved choice; other values are ignored. */
+export function envLanguage(): Language | undefined {
+  const value = process.env.PPB_LANGUAGE
+  return isLanguage(value) ? value : undefined
+}
+
+export function saveLanguage(language: Language): void {
+  writeSettingsFile({ ...readSettingsFile(), language })
 }
 
 export function saveTheme(theme: ThemeSettings): void {

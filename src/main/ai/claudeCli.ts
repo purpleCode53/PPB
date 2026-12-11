@@ -3,7 +3,7 @@ import { spawnCli } from '../cliProcesses'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import {
-  BUSY,
+  busyMessage,
   toolName,
   toolOutput,
   type AiEvent,
@@ -14,10 +14,11 @@ import {
   type ToolReviewer
 } from './provider'
 import type { AiUsageLimit } from '@shared/types'
-import { MODEL_TEXT, isValidModel } from '@shared/aiModels'
+import { isValidModel } from '@shared/aiModels'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import { BLOCKED_PLAYWRIGHT_TOOLS } from '../automation/playwrightMcp'
+import { t } from '../i18n'
 
 export interface CliAgentOptions {
   /** Absolute path to the executable; auto-detected when unset. */
@@ -74,12 +75,12 @@ export class ClaudeCliProvider implements AiProvider {
   constructor(private readonly options: CliAgentOptions) {}
 
   async ask({ question, pages, activeTabId, images, onEvent }: AskRequest): Promise<AskResult> {
-    if (this.pending) throw new Error(BUSY)
+    if (this.pending) throw new Error(busyMessage())
     const model = checkedModel(this.options.model())
     let proc = await this.ensureProcess()
-    if (this.pending) throw new Error(BUSY)
+    if (this.pending) throw new Error(busyMessage())
     if (model !== this.appliedModel) proc = await this.switchModel(proc, model, onEvent)
-    if (this.pending) throw new Error(BUSY)
+    if (this.pending) throw new Error(busyMessage())
     const text = this.turns.build(question, pages, activeTabId)
     // stream-json takes Messages API content: images as base64 blocks before the text.
     const content = images?.length
@@ -105,19 +106,19 @@ export class ClaudeCliProvider implements AiProvider {
     onEvent: (event: AiEvent) => void
   ): Promise<ChildProcessWithoutNullStreams> {
     const response = await this.control(proc, { subtype: 'set_model', ...(model ? { model } : {}) })
-    if (this.proc !== proc) throw new Error('대화가 초기화되었습니다.')
+    if (this.proc !== proc) throw new Error(t('ai.conversationReset'))
     if (response?.subtype === 'success') {
       this.appliedModel = model
       return proc
     }
     const error = String(response?.error ?? 'no answer')
     if (response?.error_code === 'not_found' || /not found/i.test(error)) {
-      throw new Error(MODEL_TEXT.unavailable(model || MODEL_TEXT.defaultModel, error))
+      throw new Error(t('model.unavailable', { model: model || t('model.default'), detail: error }))
     }
     // This CLI can't switch in place: start over with the new model.
     console.warn('[claude] set_model failed, restarting:', error)
     this.reset()
-    onEvent({ type: 'notice', text: MODEL_TEXT.restarted })
+    onEvent({ type: 'notice', text: t('model.restarted') })
     return this.ensureProcess()
   }
 
@@ -178,8 +179,7 @@ export class ClaudeCliProvider implements AiProvider {
     const bin = findCli('claude', this.options.path)
     if (!bin) {
       throw new Error(
-        'Claude Code CLI를 찾을 수 없습니다. https://claude.com/claude-code 에서 설치하고 `claude`로 로그인한 뒤 다시 시도하세요. ' +
-          '설치 위치가 특별하다면 PPB_CLAUDE_PATH 환경변수나 설정 파일의 ai.claude.path로 지정할 수 있습니다.'
+        t('ai.claudeNotFound')
       )
     }
     // The only tools: Playwright MCP attached to PPB's own tabs.
@@ -220,10 +220,10 @@ export class ClaudeCliProvider implements AiProvider {
     proc.stderr.on('data', (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-2000)
     })
-    proc.on('error', (err) => this.onExit(proc, `Claude CLI 실행 실패: ${err.message}`))
+    proc.on('error', (err) => this.onExit(proc, t('ai.cliLaunchFailed', { cli: 'Claude', message: err.message })))
     proc.on('exit', (code, signal) => {
       const detail = this.stderrTail.trim()
-      this.onExit(proc, `Claude CLI가 종료되었습니다 (code ${code ?? signal})${detail ? `: ${detail}` : ''}`)
+      this.onExit(proc, `${t('ai.cliExited', { cli: 'Claude', code: String(code ?? signal) })}${detail ? `: ${detail}` : ''}`)
     })
     return proc
   }
@@ -299,9 +299,9 @@ export class ClaudeCliProvider implements AiProvider {
       this.pending = null
       if (pending.stopped) pending.resolve({ stopped: true })
       else if (msg.is_error || msg.subtype !== 'success') {
-        const detail = msg.result || msg.errors?.join('\n') || `Claude CLI 오류 (${msg.subtype})`
+        const detail = msg.result || msg.errors?.join('\n') || t('ai.cliError', { cli: 'Claude', detail: String(msg.subtype) })
         pending.reject(
-          new Error(pending.modelError ? MODEL_TEXT.unavailable(pending.model || MODEL_TEXT.defaultModel, detail) : detail)
+          new Error(pending.modelError ? t('model.unavailable', { model: pending.model || t('model.default'), detail }) : detail)
         )
       } else pending.resolve({ stopped: false })
     }
@@ -387,7 +387,7 @@ export class ClaudeCliProvider implements AiProvider {
     this.proc = null
     this.dropControls()
     if (this.pending) {
-      this.pending.reject(new Error('대화가 초기화되었습니다.'))
+      this.pending.reject(new Error(t('ai.conversationReset')))
       this.pending = null
     }
     if (proc) {
@@ -401,11 +401,12 @@ export class ClaudeCliProvider implements AiProvider {
 /** The setting as a CLI argument ('' = no `--model`); a value that isn't a model name never reaches the CLI. */
 function checkedModel(model: string | undefined): string {
   if (!model) return ''
-  if (!isValidModel(model)) throw new Error(MODEL_TEXT.invalid)
+  if (!isValidModel(model)) throw new Error(t('model.invalid'))
   return model
 }
 
-const CLAUDE_LIMIT_LABELS: Record<string, string> = { five_hour: '5시간', seven_day: '주간' }
+/** Claude's plan windows by id, in minutes (the panel names them in the UI language). */
+const CLAUDE_LIMIT_MINUTES: Record<string, number> = { five_hour: 300, seven_day: 10080 }
 
 /** `rate_limit_event.rate_limit_info.unifiedWindows` → limits (utilization is 0..1). */
 function claudeLimits(info: any): AiUsageLimit[] {
@@ -416,7 +417,8 @@ function claudeLimits(info: any): AiUsageLimit[] {
     if (typeof w?.utilization !== 'number') continue
     limits.push({
       id,
-      label: CLAUDE_LIMIT_LABELS[id] ?? id.replace(/_/g, ' '),
+      label: id.replace(/_/g, ' '),
+      windowMinutes: CLAUDE_LIMIT_MINUTES[id],
       usedPercent: Math.round(w.utilization * 100),
       resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt : undefined
     })

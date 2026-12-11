@@ -1,4 +1,5 @@
-import type { AiUsage } from '@shared/types'
+import type { AiUsage, AiUsageLimit } from '@shared/types'
+import { getLanguage, t, useT } from '../i18n'
 
 /** 950 → `950`, 12_345 → `12.3k`, 1_000_000 → `1M`. */
 export function formatTokens(n: number): string {
@@ -19,12 +20,25 @@ function resetText(resetsAt?: number): string {
   if (!resetsAt) return ''
   const d = new Date(resetsAt * 1000)
   const sameDay = d.toDateString() === new Date().toDateString()
-  const time = d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
-  return sameDay ? `${time} 초기화` : `${d.getMonth() + 1}월 ${d.getDate()}일 ${time} 초기화`
+  const time = d.toLocaleTimeString(getLanguage(), { hour: 'numeric', minute: '2-digit' })
+  if (sameDay) return t('usage.resetAt', { time })
+  const date = d.toLocaleDateString(getLanguage(), { month: 'short', day: 'numeric' })
+  return t('usage.resetOn', { date, time })
+}
+
+/** A plan window by its length: 300 min → `5시간` / `5h`, 10080 min → `주간` / `Weekly`. */
+function limitLabel(limit: AiUsageLimit): string {
+  const minutes = limit.windowMinutes
+  if (!minutes) return limit.label
+  if (minutes === 10080) return t('usage.weekly')
+  if (minutes % 1440 === 0) return t('usage.days', { n: minutes / 1440 })
+  if (minutes % 60 === 0) return t('usage.hours', { n: minutes / 60 })
+  return t('usage.minutes', { n: minutes })
 }
 
 /** One line under the AI input: context fill, conversation tokens and plan limits (like Orca's bar). */
 export function UsageBar({ usage }: { usage?: AiUsage }): React.JSX.Element | null {
+  const t = useT()
   if (!usage) return null
   const { contextTokens, contextWindow, inputTokens, outputTokens, costUsd, limits } = usage
   const hasContext = contextTokens !== undefined
@@ -33,10 +47,12 @@ export function UsageBar({ usage }: { usage?: AiUsage }): React.JSX.Element | nu
   const percent = hasContext && contextWindow ? Math.min(100, (contextTokens / contextWindow) * 100) : null
   const details = [
     hasContext &&
-      `컨텍스트: ${contextTokens.toLocaleString()}${contextWindow ? ` / ${contextWindow.toLocaleString()} 토큰` : ' 토큰'}`,
-    inputTokens !== undefined && `이 대화 입력: ${inputTokens.toLocaleString()} 토큰 (캐시 포함)`,
-    outputTokens !== undefined && `이 대화 출력: ${outputTokens.toLocaleString()} 토큰`,
-    costUsd !== undefined && `API 정가 환산: $${costUsd.toFixed(4)} (구독 요금과 다를 수 있음)`
+      (contextWindow
+        ? t('usage.contextOf', { used: contextTokens, window: contextWindow })
+        : t('usage.context', { used: contextTokens })),
+    inputTokens !== undefined && t('usage.input', { count: inputTokens }),
+    outputTokens !== undefined && t('usage.output', { count: outputTokens }),
+    costUsd !== undefined && t('usage.cost', { cost: costUsd.toFixed(4) })
   ]
     .filter(Boolean)
     .join('\n')
@@ -67,9 +83,9 @@ export function UsageBar({ usage }: { usage?: AiUsage }): React.JSX.Element | nu
             <span
               key={l.id}
               className={`usage-limit${level(l.usedPercent)}`}
-              title={`${l.label} 사용 한도 ${l.usedPercent}% 사용${l.resetsAt ? ` · ${resetText(l.resetsAt)}` : ''}`}
+              title={`${t('usage.limitTitle', { label: limitLabel(l), percent: l.usedPercent })}${l.resetsAt ? ` · ${resetText(l.resetsAt)}` : ''}`}
             >
-              {l.label} {l.usedPercent}%
+              {limitLabel(l)} {l.usedPercent}%
             </span>
           ))}
         </div>

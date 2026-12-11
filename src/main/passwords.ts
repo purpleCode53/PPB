@@ -17,6 +17,7 @@ import {
 } from '@shared/types'
 import { isIncognito } from './incognito'
 import { handle, handleFromTab, onFromTab } from './security'
+import { t } from './i18n'
 
 /**
  * Password manager: saves logins submitted in tabs and offers them back on the same site.
@@ -108,7 +109,7 @@ class PasswordStore {
 
   /** Saves a new login, or replaces the password of `existingId`. */
   save(origin: string, username: string, password: string, existingId?: string): void {
-    if (!this.available) throw new Error('이 기기에서는 비밀번호를 암호화해 저장할 수 없습니다.')
+    if (!this.available) throw new Error(t('passwords.cannotEncrypt'))
     const secret = safeStorage.encryptString(password).toString('base64')
     const existing = existingId ? this.get(existingId) : undefined
     if (existing) existing.secret = secret
@@ -172,8 +173,10 @@ export function registerPasswordIpc(): void {
 
   /** Saved usernames for the page's site, to list under its login fields. No passwords. */
   handleFromTab(IPC.pwTabQuery, (sender) => {
-    if (isIncognito(sender.contents) || !store.available || autofillBlocked()) return []
-    return store.forOrigin(sender.origin).map((l) => ({ id: l.id, username: l.username }))
+    // The list's labels come along: the tab preload has no language of its own.
+    const labels = { heading: t('passwords.savedInPpb'), noUsername: t('passwords.noUsername') }
+    if (isIncognito(sender.contents) || !store.available || autofillBlocked()) return { logins: [], labels }
+    return { logins: store.forOrigin(sender.origin).map((l) => ({ id: l.id, username: l.username })), labels }
   })
 
   /** The login the user just picked in the page's list. Only for its own site. */
@@ -249,14 +252,14 @@ export function registerPasswordIpc(): void {
   handle(IPC.pwReveal, async (e, id: string) => {
     if (isIncognito(e.sender)) return null
     const login = store.get(id)
-    if (!login || !(await confirmUser('저장된 비밀번호 보기'))) return null
+    if (!login || !(await confirmUser(t('passwords.touchIdReveal')))) return null
     return store.password(login)
   })
 
   handle(IPC.pwCopy, async (e, id: string) => {
     if (isIncognito(e.sender)) return false
     const login = store.get(id)
-    if (!login || !(await confirmUser('저장된 비밀번호 복사'))) return false
+    if (!login || !(await confirmUser(t('passwords.touchIdCopy')))) return false
     clipboard.writeText(store.password(login))
     return true
   })

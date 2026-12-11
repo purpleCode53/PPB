@@ -4,6 +4,7 @@ import type { CapturePreview, TabInfo } from '@shared/types'
 import { errorMessage } from '../errorMessage'
 import { BookmarkStar } from './Bookmarks'
 import { TranslateButton } from './TranslateButton'
+import { useT } from '../i18n'
 
 interface Props {
   tab: TabInfo | null
@@ -35,6 +36,7 @@ export function Toolbar({
   onTakeOver,
   extraButtons
 }: Props): React.JSX.Element {
+  const t = useT()
   const api = window.browser.tabs
   const [input, setInput] = useState('')
   const [editing, setEditing] = useState(false)
@@ -52,7 +54,7 @@ export function Toolbar({
       const preview = await window.browser.capture.showMenu(r.left, r.bottom + 4)
       if (preview) onCaptured(preview)
     } catch (err) {
-      setCaptureError(errorMessage(err) ?? '알 수 없는 오류가 발생했습니다.')
+      setCaptureError(errorMessage(err) ?? t('error.unknown'))
       hideTimer.current = window.setTimeout(() => setCaptureError(null), 6000)
     } finally {
       setCapturing(false)
@@ -101,13 +103,13 @@ export function Toolbar({
 
   return (
     <div className={incognito ? 'toolbar incognito' : 'toolbar'}>
-      <button disabled={!tab?.canGoBack} onClick={() => tab && void api.back(tab.id)} aria-label="뒤로">
+      <button disabled={!tab?.canGoBack} onClick={() => tab && void api.back(tab.id)} aria-label={t('toolbar.back')}>
         ‹
       </button>
-      <button disabled={!tab?.canGoForward} onClick={() => tab && void api.forward(tab.id)} aria-label="앞으로">
+      <button disabled={!tab?.canGoForward} onClick={() => tab && void api.forward(tab.id)} aria-label={t('toolbar.forward')}>
         ›
       </button>
-      <button disabled={!tab} onClick={() => tab && void api.reload(tab.id)} aria-label="새로고침">
+      <button disabled={!tab} onClick={() => tab && void api.reload(tab.id)} aria-label={t('toolbar.reload')}>
         ↻
       </button>
       <form
@@ -128,23 +130,23 @@ export function Toolbar({
           }}
           onBlur={() => setEditing(false)}
           onKeyDown={onAddressKeyDown}
-          placeholder="검색어 또는 URL 입력"
+          placeholder={t('toolbar.addressPlaceholder')}
           autoComplete={incognito ? 'off' : undefined}
           spellCheck={false}
         />
       </form>
       <BookmarkStar tab={tab} />
       {aiAvailable && <TranslateButton tab={tab} />}
-      {capturing && <span className="capture-status">캡처 중…</span>}
-      {captureError && <span className="capture-status error">캡처 실패: {captureError}</span>}
-      <button disabled={!tab || capturing} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">
+      {capturing && <span className="capture-status">{t('toolbar.capturing')}</span>}
+      {captureError && <span className="capture-status error">{t('toolbar.captureFailed', { error: captureError })}</span>}
+      <button disabled={!tab || capturing} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label={t('toolbar.capture')} title={t('toolbar.captureTitle')}>
         ⧉
       </button>
       <button
         className={overviewOpen ? 'on' : ''}
         onClick={onToggleOverview}
-        aria-label="모든 탭 보기"
-        title="모든 탭 보기 (⇧⌘\)"
+        aria-label={t('toolbar.showAllTabs')}
+        title={t('toolbar.showAllTabsTitle')}
       >
         <svg className="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true">
           <rect x="2" y="2.5" width="5" height="4.5" rx="1" />
@@ -158,14 +160,14 @@ export function Toolbar({
         <button
           className="ai-driving-pill"
           onClick={onTakeOver}
-          title="에이전트를 바로 멈추고 브라우저를 직접 조작합니다"
+          title={t('toolbar.takeOverTitle')}
         >
-          {aiBusy} 작업 중 · 멈추기
+          {t('toolbar.agentWorking', { agent: aiBusy })}
         </button>
       )}
-      {incognito && <span className="incognito-badge">시크릿</span>}
+      {incognito && <span className="incognito-badge">{t('toolbar.incognito')}</span>}
       {aiAvailable && (
-        <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label="AI 패널">
+        <button className={sidebarOpen ? 'on' : ''} onClick={onToggleSidebar} aria-label={t('toolbar.aiPanel')}>
           AI
         </button>
       )}

@@ -110,6 +110,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run check:i18n
       - run: npm run ${{ matrix.script }} -- --publish never
       - name: Check installer
         shell: bash

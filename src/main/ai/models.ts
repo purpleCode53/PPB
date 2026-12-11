@@ -3,12 +3,12 @@ import { BrowserWindow } from 'electron'
 import {
   AI_MODEL_IPC,
   AI_MODEL_PRESETS,
-  MODEL_TEXT,
   isValidModel,
   type AiModelPreset,
   type AiModelsState
 } from '@shared/aiModels'
 import type { AiAgentId } from '@shared/types'
+import { t } from '../i18n'
 import { handle } from '../security'
 import { envModel, envModelIgnored, loadSettings, saveAgentModel } from '../settings'
 import { cliEnv, findCli } from './findCli'
@@ -99,12 +99,12 @@ export function registerModelIpc(): void {
     return modelsState()
   })
   handle(AI_MODEL_IPC.set, (_event, agent: unknown, model: unknown) => {
-    if (!AGENT_IDS.includes(agent as AiAgentId)) throw new Error('알 수 없는 AI 에이전트입니다.')
+    if (!AGENT_IDS.includes(agent as AiAgentId)) throw new Error(t('model.unknownAgent'))
     const id = agent as AiAgentId
-    if (model !== null && !isValidModel(model)) throw new Error(MODEL_TEXT.invalid)
-    if (answering.has(id)) throw new Error(MODEL_TEXT.busy)
+    if (model !== null && !isValidModel(model)) throw new Error(t('model.invalid'))
+    if (answering.has(id)) throw new Error(t('model.busy'))
     if (model !== null && !selectableModels(id).some((preset) => preset.id === model)) {
-      throw new Error(MODEL_TEXT.notSelectable)
+      throw new Error(t('model.notSelectable'))
     }
     saveAgentModel(id, model ?? undefined)
     broadcast()

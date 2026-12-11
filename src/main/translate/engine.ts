@@ -5,8 +5,8 @@ import { app } from 'electron'
 import type { AiAgentId } from '@shared/types'
 import { TRANSLATE_LANGUAGES, type TranslateLanguage } from '@shared/translate'
 import { loadSettings } from '../settings'
-import { MODEL_TEXT } from '@shared/aiModels'
 import { cliEnv, findCli } from '../ai/findCli'
+import { t } from '../i18n'
 
 /**
  * Translation through the user's own Claude / Codex CLI, as one-off calls kept apart from the AI
@@ -87,19 +87,19 @@ export function explain(agent: AiAgentId, detail: string, model?: string): strin
   const name = agent === 'codex' ? 'Codex' : 'Claude'
   // Translation runs on the panel's model (ai.<agent>.model); say so when the CLI refuses it.
   if (/issue with the selected model|model_not_found|modelnotfound|model\b.*\b(not found|not supported|does not exist|not available|no access)/.test(d)) {
-    return MODEL_TEXT.translateUnavailable(name, model || MODEL_TEXT.defaultModel)
+    return t('model.translateUnavailable', { agent: name, model: model || t('model.default') })
   }
   if (/rate.?limit|usage limit|limit reached|hit your limit|quota|too many requests|\b429\b|credit balance/.test(d)) {
-    return `${name} 사용량 한도에 도달했습니다. 한도가 초기화된 뒤 다시 번역하세요.`
+    return t('translate.errorLimit', { agent: name })
   }
   if (/not logged in|log ?in|authenticat|unauthori[sz]ed|\b401\b|invalid api key|oauth/.test(d)) {
-    return `${name}에 로그인되어 있지 않습니다. 터미널에서 ${agent === 'codex' ? '`codex login`' : '`claude`'}로 로그인한 뒤 다시 번역하세요.`
+    return t('translate.errorLogin', { agent: name, command: agent === 'codex' ? '`codex login`' : '`claude`' })
   }
   if (/timed out|timeout|etimedout|econnreset|enotfound|network|overloaded|\b5\d\d\b/.test(d)) {
-    return `${name} 응답이 늦거나 연결이 불안정해 번역하지 못했습니다. 잠시 후 다시 시도하세요.`
+    return t('translate.errorNetwork', { agent: name })
   }
   const short = detail.trim().split('\n').filter(Boolean).pop()?.slice(0, 160)
-  return `번역하지 못했습니다${short ? `: ${short}` : '.'}`
+  return short ? t('translate.errorWithDetail', { detail: short }) : t('translate.error')
 }
 
 const workDir = (): string => join(app.getPath('userData'), 'ai-workspace', 'translate')
@@ -114,9 +114,7 @@ export async function callAgent(agent: AiAgentId, prompt: string, signal: AbortS
   const bin = findCli(agent, conf.path)
   if (!bin) {
     throw new TranslateError(
-      agent === 'codex'
-        ? 'AI가 연결되어 있지 않습니다. Codex CLI를 설치하고(`npm i -g @openai/codex`) `codex login`으로 로그인한 뒤 다시 번역하세요. AI 패널에서 다른 에이전트를 골라도 됩니다.'
-        : 'AI가 연결되어 있지 않습니다. Claude Code를 설치하고(https://claude.com/claude-code) `claude`로 로그인한 뒤 다시 번역하세요. AI 패널에서 다른 에이전트를 골라도 됩니다.'
+      agent === 'codex' ? t('translate.errorNoCodex') : t('translate.errorNoClaude')
     )
   }
   const args =
@@ -152,7 +150,7 @@ export async function callAgent(agent: AiAgentId, prompt: string, signal: AbortS
   mkdirSync(workDir(), { recursive: true })
 
   return new Promise<string>((resolve, reject) => {
-    if (signal.aborted) return reject(new TranslateError('취소했습니다.'))
+    if (signal.aborted) return reject(new TranslateError(t('translate.cancelled')))
     const proc = spawnCli(bin, args, { cwd: workDir(), env: cliEnv(bin) })
     let stdout = ''
     let stderr = ''
@@ -167,7 +165,7 @@ export async function callAgent(agent: AiAgentId, prompt: string, signal: AbortS
     }
     const onAbort = (): void => {
       proc.kill()
-      finish(new TranslateError('취소했습니다.'))
+      finish(new TranslateError(t('translate.cancelled')))
     }
     signal.addEventListener('abort', onAbort)
     const timer = setTimeout(() => {

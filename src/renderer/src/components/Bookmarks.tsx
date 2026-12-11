@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isBookmarkFolder, type Bookmark, type BookmarkFolder, type BookmarkNode, type TabInfo } from '@shared/types'
 import { TabIcon } from './TabIcon'
+import { useT } from '../i18n'
 
 /** The saved bookmarks and folders (flat, see `BookmarkNode`), kept current across windows. */
 export function useBookmarks(): BookmarkNode[] {
@@ -19,6 +20,7 @@ export function useBookmarks(): BookmarkNode[] {
 
 /** Star next to the address bar: filled when the page is bookmarked. Click (or Cmd+D) toggles it. */
 export function BookmarkStar({ tab }: { tab: TabInfo | null }): React.JSX.Element {
+  const t = useT()
   const bookmarks = useBookmarks()
   const saved = !!tab?.url && bookmarks.some((b) => !isBookmarkFolder(b) && b.url === tab.url)
   const disabled = !tab || tab.isNewTab || !tab.url
@@ -27,9 +29,9 @@ export function BookmarkStar({ tab }: { tab: TabInfo | null }): React.JSX.Elemen
       className={saved ? 'bookmark-star on' : 'bookmark-star'}
       disabled={disabled}
       onClick={() => tab && void window.browser.bookmarks.toggle(tab.id)}
-      aria-label={saved ? '북마크 제거' : '북마크 추가'}
+      aria-label={saved ? t('bookmarks.remove') : t('bookmarks.add')}
       aria-pressed={saved}
-      title={saved ? '북마크 제거 (⌘D)' : '북마크 추가 (⌘D)'}
+      title={saved ? t('bookmarks.removeTitle') : t('bookmarks.addTitle')}
     >
       <svg className="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true">
         <path
@@ -76,6 +78,7 @@ export function BookmarksBar({
   /** A dialog (방문 기록, 비밀번호 관리자) opened over the window: the folder menu closes under it. */
   dialogOpen?: boolean
 }): React.JSX.Element | null {
+  const t = useT()
   const nodes = useBookmarks()
   const [renaming, setRenaming] = useState<string | null>(null)
   /** A name box for a new folder, placed before this bar entry (null: at the end). */
@@ -259,8 +262,8 @@ export function BookmarksBar({
     newFolder && newFolder.beforeId === beforeId ? (
       <NameInput
         key="new-folder"
-        initial="새 폴더"
-        label="새 폴더 이름"
+        initial={t('bookmarks.newFolderName')}
+        label={t('bookmarks.newFolderLabel')}
         onDone={(name) => {
           setNewFolder(null)
           if (name !== null) void window.browser.bookmarks.createFolder(name, beforeId)
@@ -277,7 +280,7 @@ export function BookmarksBar({
       <div
         className="bookmarks-bar"
         role="toolbar"
-        aria-label="북마크"
+        aria-label={t('bookmarks.bar')}
         onContextMenu={(e) => showMenu(e, null)}
         // Past the last entry: drop at the end of the bar.
         onDragOver={(e) =>
@@ -299,7 +302,7 @@ export function BookmarksBar({
               <NameInput
                 key={node.id}
                 initial={node.title}
-                label={isBookmarkFolder(node) ? '폴더 이름' : '북마크 이름'}
+                label={isBookmarkFolder(node) ? t('bookmarks.folderName') : t('bookmarks.bookmarkName')}
                 onDone={(name) => {
                   setRenaming(null)
                   if (name !== null) void window.browser.bookmarks.rename(node.id, name)
@@ -419,6 +422,7 @@ function FolderMenu({
   onDragOverEnd: (e: React.DragEvent) => void
   onDrop: (e: React.DragEvent) => void
 }): React.JSX.Element {
+  const t = useT()
   const box = useRef<HTMLDivElement | null>(null)
   const [x, setX] = useState(left)
   // Keep the menu inside the window.
@@ -441,13 +445,13 @@ function FolderMenu({
       onDragOver={onDragOverEnd}
       onDrop={onDrop}
     >
-      {items.length === 0 && <div className="bookmark-menu-empty">비어 있음</div>}
+      {items.length === 0 && <div className="bookmark-menu-empty">{t('bookmarks.empty')}</div>}
       {items.map((item, index) =>
         item.id === renaming ? (
           <NameInput
             key={item.id}
             initial={item.title}
-            label="북마크 이름"
+            label={t('bookmarks.bookmarkName')}
             onDone={(name) => onRenameDone(item.id, name)}
           />
         ) : (

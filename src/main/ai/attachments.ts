@@ -1,5 +1,6 @@
 import { nativeImage, type NativeImage } from 'electron'
 import type { AiAttachment } from '@shared/types'
+import { t } from '../i18n'
 
 /** An image as the CLI agents take it: base64 bytes plus their media type. */
 export interface AiImage {
@@ -30,7 +31,7 @@ let nextId = 1
 
 export function attachImage(png: Buffer): AiAttachment {
   const image = nativeImage.createFromBuffer(png)
-  if (image.isEmpty()) throw new Error('캡처한 이미지가 비어 있습니다.')
+  if (image.isEmpty()) throw new Error(t('ai.captureEmpty'))
   const tiles = toTiles(image)
   const id = nextId++
   pending.set(id, tiles)
@@ -43,7 +44,7 @@ export function takeAttachments(ids: readonly number[]): AiImage[] {
   const images: AiImage[] = []
   for (const id of ids) {
     const tiles = pending.get(id)
-    if (!tiles) throw new Error('첨부한 이미지를 찾을 수 없습니다. 다시 캡처해 주세요.')
+    if (!tiles) throw new Error(t('ai.attachmentMissing'))
     pending.delete(id)
     images.push(...tiles)
   }
@@ -61,8 +62,8 @@ export function clearAttachments(): void {
 /** A line for the prompt so the agent knows what the images are. */
 export function imageNote(count: number): string {
   return count === 1
-    ? '[첨부: 사용자가 브라우저에서 캡처한 화면 이미지 1장]'
-    : `[첨부: 사용자가 브라우저에서 캡처한 화면 이미지 ${count}장. 긴 페이지를 위에서 아래 순서로 나눈 것]`
+    ? '[첨부: 사용자가 브라우저에서 캡처한 화면 이미지 1장]' // i18n-ignore: told to the agent
+    : `[첨부: 사용자가 브라우저에서 캡처한 화면 이미지 ${count}장. 긴 페이지를 위에서 아래 순서로 나눈 것]` // i18n-ignore: told to the agent
 }
 
 function toTiles(image: NativeImage): AiImage[] {

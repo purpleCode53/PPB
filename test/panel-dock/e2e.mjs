@@ -44,7 +44,8 @@ let ui
 let windowId
 
 async function launch() {
-  const env = { ...process.env, PPB_CLAUDE_PATH: fakeClaude }
+  // The checks below read Korean UI text: pin the UI language.
+  const env = { ...process.env, PPB_CLAUDE_PATH: fakeClaude, PPB_LANGUAGE: 'ko' }
   delete env.ELECTRON_RENDERER_URL
   app = await electron.launch({ executablePath: electronPath, args: [root, `--user-data-dir=${profile}`], cwd: root, env })
   // Playwright drags with CDP input, which has no OS-level button state. If the real cursor moves

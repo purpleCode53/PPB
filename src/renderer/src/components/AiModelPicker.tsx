@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { MODEL_ENV, MODEL_TEXT, modelLabel, type AiAgentModel, type AiModelsState } from '@shared/aiModels'
+import { MODEL_ENV, modelLabel, type AiAgentModel, type AiModelsState } from '@shared/aiModels'
 import type { AiAgentId } from '@shared/types'
+import { useT } from '../i18n'
 import './AiModelPicker.css'
 
 const DEFAULT = ''
 
-/** Each agent's model, kept in step across the panel, the AI 모델 dialog and other windows. */
+/** Each agent's model, kept in step across the panel, the AI models dialog and other windows. */
 export function useAiModels(): AiModelsState | null {
   const [state, setState] = useState<AiModelsState | null>(null)
   useEffect(() => {
@@ -40,6 +41,7 @@ interface ModelSelectProps {
  * A native select whose popup can draw above the page view, with 기본값 and the agent's models.
  */
 export function ModelSelect({ agent, agentLabel, state, busy = false, compact = false }: ModelSelectProps): React.JSX.Element {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
   const model = state?.model ?? null
   const presets = state?.presets ?? []
@@ -48,25 +50,25 @@ export function ModelSelect({ agent, agentLabel, state, busy = false, compact = 
   const answering = busy || !!state?.answering
   const disabled = !state || answering || locked
   const reason = locked
-    ? MODEL_TEXT.lockedByEnv(MODEL_ENV[agent])
+    ? t('model.lockedByEnv', { variable: MODEL_ENV[agent] })
     : answering
-      ? MODEL_TEXT.busy
+      ? t('model.busy')
       : state?.envIgnored
-        ? `${MODEL_TEXT.envIgnored(MODEL_ENV[agent])} · ${MODEL_TEXT.appliesNext}`
-        : MODEL_TEXT.appliesNext
-  const label = modelLabel(state)
+        ? `${t('model.envIgnored', { variable: MODEL_ENV[agent] })} · ${t('model.appliesNext')}`
+        : t('model.appliesNext')
+  const label = modelLabel(state, t('model.default'))
 
   function save(next: string | null): void {
     setError(null)
-    void window.browser.aiModels.set(agent, next).catch(() => setError(MODEL_TEXT.saveFailed))
+    void window.browser.aiModels.set(agent, next).catch(() => setError(t('model.saveFailed')))
   }
 
   return (
-    <span className={`model-select${compact ? ' compact' : ''}`} title={`${MODEL_TEXT.pickerTitle(agentLabel, label)} · ${reason}`}>
+    <span className={`model-select${compact ? ' compact' : ''}`} title={`${t('model.pickerTitle', { agent: agentLabel, model: label })} · ${reason}`}>
       <select
         value={model ?? DEFAULT}
         disabled={disabled}
-        aria-label={MODEL_TEXT.pickerLabel(agentLabel)}
+        aria-label={t('model.pickerLabel', { agent: agentLabel })}
         aria-description={reason}
         onChange={(e) => {
           const value = e.currentTarget.value
@@ -74,7 +76,7 @@ export function ModelSelect({ agent, agentLabel, state, busy = false, compact = 
         }}
       >
         <option value={DEFAULT}>
-          {MODEL_TEXT.defaultModel} ({MODEL_TEXT.defaultHint})
+          {t('model.default')} ({t('model.defaultHint')})
         </option>
         {presets.map((p) => (
           <option key={p.id} value={p.id}>
@@ -100,6 +102,7 @@ export function ModelSelect({ agent, agentLabel, state, busy = false, compact = 
 
 /** The settings screen for models: one row per agent. Opened from 보기 → AI 모델…. */
 export function AiModelDialog({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
   const models = useAiModels()
 
@@ -117,22 +120,22 @@ export function AiModelDialog({ onClose }: { onClose: () => void }): React.JSX.E
   return (
     <dialog className="model-dialog" ref={dialog} aria-labelledby="model-dialog-title" onCancel={onClose}>
       <header>
-        <h2 id="model-dialog-title">{MODEL_TEXT.settingsTitle}</h2>
-        <button type="button" onClick={onClose} aria-label={MODEL_TEXT.close}>
+        <h2 id="model-dialog-title">{t('model.settingsTitle')}</h2>
+        <button type="button" onClick={onClose} aria-label={t('common.close')}>
           ×
         </button>
       </header>
-      <p className="model-dialog-note">{MODEL_TEXT.settingsHint}</p>
+      <p className="model-dialog-note">{t('model.settingsHint')}</p>
       {agents.map((a) => (
         <div className="model-dialog-row" key={a.id}>
           <span className="model-dialog-agent">{a.label}</span>
           <ModelSelect agent={a.id} agentLabel={a.label} state={models?.[a.id]} />
           {models?.[a.id].lockedByEnv ? (
-            <span className="model-dialog-locked">{MODEL_TEXT.lockedByEnv(MODEL_ENV[a.id])}</span>
+            <span className="model-dialog-locked">{t('model.lockedByEnv', { variable: MODEL_ENV[a.id] })}</span>
           ) : models?.[a.id].answering ? (
-            <span className="model-dialog-locked">{MODEL_TEXT.busy}</span>
+            <span className="model-dialog-locked">{t('model.busy')}</span>
           ) : (
-            models?.[a.id].envIgnored && <span className="model-dialog-locked">{MODEL_TEXT.envIgnored(MODEL_ENV[a.id])}</span>
+            models?.[a.id].envIgnored && <span className="model-dialog-locked">{t('model.envIgnored', { variable: MODEL_ENV[a.id] })}</span>
           )}
         </div>
       ))}

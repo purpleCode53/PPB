@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TabsState } from '@shared/types'
 import { TabIcon } from './TabIcon'
+import { useT } from '../i18n'
 
 interface Props {
   state: TabsState
@@ -17,6 +18,7 @@ type Thumbs = Record<number, string | null>
  * Click or Enter opens a tab, × closes one, arrow keys move the selection, Esc goes back.
  */
 export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Element {
+  const t = useT()
   const api = window.browser.tabs
   const [thumbs, setThumbs] = useState<Thumbs>({})
   const [selected, setSelected] = useState(state.activeId)
@@ -112,10 +114,10 @@ export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Elem
   }, [keyboard])
 
   return (
-    <div className="overview" role="dialog" aria-label="모든 탭">
+    <div className="overview" role="dialog" aria-label={t('overview.label')}>
       <header className="overview-header">
-        <span>탭 {state.tabs.length}개</span>
-        <button onClick={onClose} aria-label="모든 탭 보기 닫기" title="닫기 (Esc)">
+        <span>{t('overview.count', { count: state.tabs.length })}</span>
+        <button onClick={onClose} aria-label={t('overview.close')} title={t('overview.closeTitle')}>
           ✕
         </button>
       </header>
@@ -146,7 +148,7 @@ export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Elem
                 <TabIcon favicon={tab.favicon} loading={tab.isLoading} />
                 <span className="overview-title">{tab.title}</span>
                 {tab.pinned ? (
-                  <svg className="overview-pin" viewBox="0 0 16 16" role="img" aria-label="고정된 탭">
+                  <svg className="overview-pin" viewBox="0 0 16 16" role="img" aria-label={t('overview.pinned')}>
                     <path d="M6 2h4l-.6 4.2L12 8.5V10H8.6L8 14.5 7.4 10H4V8.5l2.6-2.3z" fill="currentColor" />
                   </svg>
                 ) : (
@@ -156,7 +158,7 @@ export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Elem
                       e.stopPropagation()
                       close(tab.id)
                     }}
-                    aria-label={`${tab.title} 탭 닫기`}
+                    aria-label={t('overview.closeTab', { title: tab.title })}
                   >
                     ×
                   </button>
@@ -171,7 +173,7 @@ export function TabOverview({ state, onClose, keyboard }: Props): React.JSX.Elem
             void api.create()
             onClose()
           }}
-          aria-label="새 탭"
+          aria-label={t('tabs.new')}
         >
           +
         </button>

@@ -82,8 +82,15 @@ function usernameFor(password: HTMLInputElement): HTMLInputElement | null {
  * Asked on every focus, not cached: the list is empty while an AI agent drives the tabs, and comes
  * back once it is done.
  */
-function savedLogins(): Promise<LoginRef[]> {
-  return ipcRenderer.invoke(IPC.pwTabQuery).catch(() => [])
+interface SavedLogins {
+  logins: LoginRef[]
+  /** The list's text in the UI language. */
+  labels: { heading: string; noUsername: string }
+}
+
+function savedLogins(): Promise<SavedLogins> {
+  const none: SavedLogins = { logins: [], labels: { heading: '', noUsername: '' } }
+  return ipcRenderer.invoke(IPC.pwTabQuery).then((r: SavedLogins | null) => (Array.isArray(r?.logins) ? r : none), () => none)
 }
 
 const attached = new WeakSet<HTMLInputElement>()
@@ -110,7 +117,7 @@ async function showList(
   password: HTMLInputElement,
   username: HTMLInputElement | null
 ): Promise<void> {
-  const logins = await savedLogins()
+  const { logins, labels } = await savedLogins()
   if (!logins.length || document.activeElement !== anchor) return
   hideList()
 
@@ -136,12 +143,13 @@ async function showList(
       button:hover, button:focus { background: #eef0f3; outline: none; }
       .dots { color: #6b7280; margin-left: 6px; letter-spacing: 1px; }
     </style>
-    <div class="box" role="listbox"><div class="head">PPB에 저장된 비밀번호</div></div>`
+    <div class="box" role="listbox"><div class="head"></div></div>`
   const box = root.querySelector('.box') as HTMLElement
+  ;(root.querySelector('.head') as HTMLElement).textContent = labels.heading
   for (const login of logins) {
     const item = document.createElement('button')
     item.type = 'button'
-    item.textContent = login.username || '(사용자 이름 없음)'
+    item.textContent = login.username || labels.noUsername
     const dots = document.createElement('span')
     dots.className = 'dots'
     dots.textContent = '••••••'
@@ -188,7 +196,7 @@ function setValue(input: HTMLInputElement, value: string): void {
 
 // ---- Reporting submitted logins ----
 
-const SUBMIT_TEXT = /로그인|로그 인|sign ?in|log ?in|계속|continue|다음|next|확인|submit|가입|sign ?up|register/i
+const SUBMIT_TEXT = /로그인|로그 인|sign ?in|log ?in|계속|continue|다음|next|확인|submit|가입|sign ?up|register/i // i18n-ignore: page text pattern
 
 /** A control that submits: a submit button, or a button-like element labelled like one. */
 function submitLike(target: EventTarget | null): HTMLElement | null {

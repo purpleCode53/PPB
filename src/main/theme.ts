@@ -4,6 +4,7 @@ import { isNewTabUrl } from './internalPages'
 import { updateTranslationPopupTheme } from './translate/pageScript'
 import { handle } from './security'
 import { loadSettings, saveTheme } from './settings'
+import { t } from './i18n'
 
 const INTERNAL_PAGE_WORLD = 1078
 
@@ -48,15 +49,15 @@ export function registerThemeIpc(): void {
 
   handle(THEME_IPC.get, () => theme)
   handle(THEME_IPC.select, (_event, base: unknown) => {
-    if (!isBaseTheme(base)) throw new Error('테마를 선택해 주세요.')
+    if (!isBaseTheme(base)) throw new Error(t('theme.errorPickTheme'))
     if (theme.base !== base) apply({ ...theme, base })
   })
   handle(THEME_IPC.color, (_event, base: unknown, key: unknown, color: unknown) => {
-    if (!isBaseTheme(base) || !isThemeColor(key) || !isHexColor(color)) throw new Error('색상 값이 올바르지 않습니다.')
+    if (!isBaseTheme(base) || !isThemeColor(key) || !isHexColor(color)) throw new Error(t('theme.errorInvalidColor'))
     apply({ ...theme, colors: { ...theme.colors, [base]: { ...theme.colors[base], [key]: color.toLowerCase() } } })
   })
   handle(THEME_IPC.reset, (_event, base: unknown) => {
-    if (!isBaseTheme(base)) throw new Error('테마를 선택해 주세요.')
+    if (!isBaseTheme(base)) throw new Error(t('theme.errorPickTheme'))
     apply({ ...theme, colors: { ...theme.colors, [base]: {} } })
   })
 }

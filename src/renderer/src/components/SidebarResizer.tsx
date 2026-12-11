@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useT } from '../i18n'
 
 interface Props {
   side: 'left' | 'right' | 'top' | 'bottom'
@@ -9,9 +10,10 @@ interface Props {
 }
 
 export function SidebarResizer({ side, size, limits, onResize, onReset }: Props): React.JSX.Element {
+  const t = useT()
   const horizontal = side === 'top' || side === 'bottom'
   const direction = side === 'left' || side === 'top' ? 1 : -1
-  const dimension = horizontal ? '높이' : '너비'
+  const dimension = horizontal ? t('resizer.height') : t('resizer.width')
   const [dragging, setDragging] = useState(false)
   const start = useRef<{ id: number; position: number; size: number } | null>(null)
 
@@ -31,12 +33,12 @@ export function SidebarResizer({ side, size, limits, onResize, onReset }: Props)
       className={dragging ? 'sidebar-resizer dragging' : 'sidebar-resizer'}
       role="separator"
       aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-      aria-label={`AI 패널 ${dimension} 조절`}
+      aria-label={t('resizer.label', { dimension })}
       aria-valuenow={size}
       aria-valuemin={limits.min}
       aria-valuemax={limits.max}
       tabIndex={0}
-      title={`끌어서 ${dimension} 조절 · 두 번 클릭하면 기본 ${dimension}`}
+      title={t('resizer.title', { dimension })}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return
         event.preventDefault()

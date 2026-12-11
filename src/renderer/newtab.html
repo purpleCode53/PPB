@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; form-action https:" />
-    <title>새 탭</title>
+    <title data-i18n="newtab.title">새 탭</title>
     <link rel="stylesheet" href="./src/theme.css" />
     <style>
       html,
@@ -54,7 +54,7 @@
     <main>
       <h1>PPB</h1>
       <form action="https://www.google.com/search" method="get">
-        <input name="q" placeholder="Google 검색" autocomplete="off" spellcheck="false" />
+        <input name="q" placeholder="Google 검색" data-i18n-placeholder="newtab.searchPlaceholder" autocomplete="off" spellcheck="false" />
       </form>
     </main>
   </body>

@@ -3,13 +3,14 @@ import { spawnCli } from '../cliProcesses'
 import { mkdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
-import { BUSY, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult } from './provider'
+import { busyMessage, toolName, toolOutput, type AiEvent, type AiProvider, type AskRequest, type AskResult } from './provider'
 import type { CliAgentOptions } from './claudeCli'
 import type { AiUsageLimit } from '@shared/types'
-import { MODEL_TEXT, isValidModel } from '@shared/aiModels'
+import { isValidModel } from '@shared/aiModels'
 import { cliEnv, findCli } from './findCli'
 import { SYSTEM_PROMPT, TurnBuilder } from './prompts'
 import type { McpStdioServer } from '../automation/playwrightMcp'
+import { t } from '../i18n'
 
 const REQUEST_TIMEOUT_MS = 60_000
 
@@ -97,10 +98,10 @@ export class CodexCliProvider implements AiProvider {
   constructor(private readonly options: CliAgentOptions) {}
 
   async ask({ question, pages, activeTabId, images, onEvent }: AskRequest): Promise<AskResult> {
-    if (this.pending) throw new Error(BUSY)
+    if (this.pending) throw new Error(busyMessage())
     const model = checkedModel(this.options.model())
     let threadId = await this.ensureThread()
-    if (this.pending) throw new Error(BUSY)
+    if (this.pending) throw new Error(busyMessage())
     // A new model applies from this turn on (turn/start `model`), in the same conversation. Back to
     // the default needs the default's name; without it the conversation starts over.
     let turnModel: string | undefined
@@ -108,9 +109,9 @@ export class CodexCliProvider implements AiProvider {
       turnModel = model || this.defaultModel || undefined
       if (!turnModel) {
         this.reset()
-        onEvent({ type: 'notice', text: MODEL_TEXT.restartedDefault })
+        onEvent({ type: 'notice', text: t('model.restartedDefault') })
         threadId = await this.ensureThread()
-        if (this.pending) throw new Error(BUSY)
+        if (this.pending) throw new Error(busyMessage())
       }
     }
     const text = this.turns.build(question, pages, activeTabId)
@@ -161,12 +162,12 @@ export class CodexCliProvider implements AiProvider {
   }
 
   reset(): void {
-    this.kill('대화가 초기화되었습니다.')
+    this.kill(t('ai.conversationReset'))
     this.turns.forget()
   }
 
   dispose(): void {
-    this.kill('대화가 초기화되었습니다.')
+    this.kill(t('ai.conversationReset'))
   }
 
   // ---- process / thread lifecycle ----
@@ -189,8 +190,7 @@ export class CodexCliProvider implements AiProvider {
     const bin = findCli('codex', this.options.path)
     if (!bin) {
       throw new Error(
-        'Codex CLI를 찾을 수 없습니다. `npm i -g @openai/codex`(또는 `brew install codex`)로 설치하고 터미널에서 `codex login`으로 로그인한 뒤 다시 시도하세요. ' +
-          '설치 위치가 특별하다면 PPB_CODEX_PATH 환경변수나 설정 파일의 ai.codex.path로 지정할 수 있습니다.'
+        t('ai.codexNotFound')
       )
     }
     // The only tools: Playwright MCP attached to PPB's own tabs (unsafe tools filtered out).
@@ -207,10 +207,10 @@ export class CodexCliProvider implements AiProvider {
     proc.stderr.on('data', (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-2000)
     })
-    proc.on('error', (err) => this.onExit(proc, `Codex CLI 실행 실패: ${err.message}`))
+    proc.on('error', (err) => this.onExit(proc, t('ai.cliLaunchFailed', { cli: 'Codex', message: err.message })))
     proc.on('exit', (code, signal) => {
       const detail = this.stderrTail.trim()
-      this.onExit(proc, `Codex CLI가 종료되었습니다 (code ${code ?? signal})${detail ? `: ${detail}` : ''}`)
+      this.onExit(proc, `${t('ai.cliExited', { cli: 'Codex', code: String(code ?? signal) })}${detail ? `: ${detail}` : ''}`)
     })
 
     await this.request('initialize', { clientInfo: { name: 'ppb', title: 'PPB', version: app.getVersion() } })
@@ -227,8 +227,8 @@ export class CodexCliProvider implements AiProvider {
       ...(model ? { model } : {})
     })
     const threadId = result?.thread?.id
-    if (typeof threadId !== 'string') throw new Error('Codex app-server가 대화(thread)를 시작하지 못했습니다.')
-    if (this.proc !== proc) throw new Error('대화가 초기화되었습니다.')
+    if (typeof threadId !== 'string') throw new Error(t('ai.codexNoThread'))
+    if (this.proc !== proc) throw new Error(t('ai.conversationReset'))
     this.threadId = threadId
     this.appliedModel = model
     this.defaultModel = !model && isValidModel(result?.model) ? result.model : null
@@ -276,13 +276,13 @@ export class CodexCliProvider implements AiProvider {
   }
 
   private request(method: string, params: unknown): Promise<any> {
-    if (!this.proc) return Promise.reject(new Error('Codex CLI가 실행 중이 아닙니다.'))
+    if (!this.proc) return Promise.reject(new Error(t('ai.codexNotRunning')))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       // turn/start answers right away (the turn itself streams as notifications), so one timeout fits all.
       const timer = setTimeout(() => {
         this.requests.delete(id)
-        reject(new Error(`Codex app-server ${method} 응답 시간 초과`))
+        reject(new Error(t('ai.codexTimeout', { method })))
       }, REQUEST_TIMEOUT_MS)
       this.requests.set(id, { resolve, reject, timer })
       this.send({ id, method, params })
@@ -302,7 +302,7 @@ export class CodexCliProvider implements AiProvider {
       if (!req) return
       this.requests.delete(msg.id as number)
       clearTimeout(req.timer)
-      if (msg.error) req.reject(new Error(msg.error.message || `Codex 오류 (${msg.error.code})`))
+      if (msg.error) req.reject(new Error(msg.error.message || t('ai.codexError', { code: String(msg.error.code) })))
       else req.resolve(msg.result)
     } else if (msg.id !== undefined && msg.method) {
       this.answerServerRequest(msg)
@@ -387,7 +387,7 @@ export class CodexCliProvider implements AiProvider {
         if (params.willRetry) return
         pending.error = params.error?.message ?? params.message
         if (params.error?.codexErrorInfo === 'modelNotFound') {
-          pending.modelError = MODEL_TEXT.unavailable(pending.model || MODEL_TEXT.defaultModel, String(pending.error ?? 'model not found'))
+          pending.modelError = t('model.unavailable', { model: pending.model || t('model.default'), detail: String(pending.error ?? 'model not found') })
         }
         return
       }
@@ -417,7 +417,7 @@ export class CodexCliProvider implements AiProvider {
         if (turn.status === 'completed') pending.resolve({ stopped: false })
         else if (pending.stopped || turn.status === 'interrupted') pending.resolve({ stopped: true })
         else {
-          const reason = pending.modelError ?? turn.error?.message ?? pending.error ?? `Codex 응답이 중단되었습니다 (${turn.status ?? 'unknown'})`
+          const reason = pending.modelError ?? turn.error?.message ?? pending.error ?? t('ai.codexInterrupted', { status: String(turn.status ?? 'unknown') })
           pending.reject(new Error(reason))
         }
         return
@@ -429,16 +429,8 @@ export class CodexCliProvider implements AiProvider {
 /** The setting as the thread's model ('' = CLI default); a value that isn't a model name never reaches the CLI. */
 function checkedModel(model: string | undefined): string {
   if (!model) return ''
-  if (!isValidModel(model)) throw new Error(MODEL_TEXT.invalid)
+  if (!isValidModel(model)) throw new Error(t('model.invalid'))
   return model
-}
-
-/** A window length as the status bar shows it: 300 min → `5시간`, 10080 min → `주간`. */
-function windowLabel(minutes: number): string {
-  if (minutes === 10080) return '주간'
-  if (minutes % 1440 === 0) return `${minutes / 1440}일`
-  if (minutes % 60 === 0) return `${minutes / 60}시간`
-  return `${minutes}분`
 }
 
 /** `account/rateLimits/updated` → limits (primary is the short window, secondary the weekly one). */
@@ -449,7 +441,8 @@ function codexLimits(rateLimits: any): AiUsageLimit[] {
     if (typeof w?.usedPercent !== 'number') continue
     limits.push({
       id,
-      label: typeof w.windowDurationMins === 'number' ? windowLabel(w.windowDurationMins) : id,
+      label: id,
+      windowMinutes: typeof w.windowDurationMins === 'number' ? w.windowDurationMins : undefined,
       usedPercent: Math.round(w.usedPercent),
       resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt : undefined
     })

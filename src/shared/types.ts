@@ -2,6 +2,7 @@ import type { BaseTheme, ThemeColor, ThemeSettings } from './theme'
 import type { HistoryApi } from './history'
 import type { DownloadsApi } from './downloads'
 import type { AiModelsApi } from './aiModels'
+import type { I18nApi } from './i18n/ipc'
 
 export interface TabInfo {
   id: number
@@ -218,8 +219,10 @@ export type AiEvent =
 export interface AiUsageLimit {
   /** Stable key: `five_hour`, `seven_day`, `primary`, ... */
   id: string
-  /** Short label for the status bar, e.g. `5시간`, `주간`. */
+  /** Fallback label when the window length is unknown (the id, e.g. `primary`). */
   label: string
+  /** Window length; the panel names it in the UI language (`5시간` / `5h`, `주간` / `Weekly`). */
+  windowMinutes?: number
   usedPercent: number
   /** Unix seconds. */
   resetsAt?: number
@@ -299,6 +302,7 @@ export interface SavedCommand {
 }
 
 export interface BrowserApi {
+  i18n: I18nApi
   theme: {
     get(): Promise<ThemeSettings>
     select(base: BaseTheme): Promise<void>

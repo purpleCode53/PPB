@@ -33,7 +33,8 @@ const server = spawn(process.execPath, [join(root, 'test/downloads/server.mjs')]
 await new Promise((r) => setTimeout(r, 500))
 
 async function launch() {
-  const env = { ...process.env }
+  // The checks below read Korean UI text: pin the UI language.
+  const env = { ...process.env, PPB_LANGUAGE: 'ko' }
   delete env.ELECTRON_RENDERER_URL
   const app = await electron.launch({ args: [root, `--user-data-dir=${profile}`], cwd: root, env })
   await app.evaluate(({ session, dialog, shell }, dir) => {

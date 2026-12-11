@@ -3,6 +3,7 @@
 import { nativeTheme, type WebContents } from 'electron'
 import type { BaseTheme } from '@shared/theme'
 import themeCss from '../../renderer/src/theme.css?raw'
+import { t } from '../i18n'
 
 /**
  * The page side of translation. It runs in its own isolated world (like an extension's content
@@ -32,6 +33,14 @@ export interface PopupContent {
   title: string
   text?: string
   note?: string
+}
+
+/** The popup's own words, in the UI language (filled in by `page.popup`). */
+interface PopupLabels {
+  close: string
+  copy: string
+  copied: string
+  translating: string
 }
 
 /**
@@ -192,8 +201,9 @@ function pageAgent(palette: string): void {
   /** The selection-translation popup: a closed shadow root next to the selection, text only. */
   function makePopup() {
     let host: HTMLElement | null = null
-    let parts: { title: HTMLElement; body: HTMLElement; note: HTMLElement; copy: HTMLButtonElement } | null = null
+    let parts: { title: HTMLElement; body: HTMLElement; note: HTMLElement; copy: HTMLButtonElement; x: HTMLButtonElement } | null = null
     let text = ''
+    let labels: PopupLabels = { close: '', copy: '', copied: '', translating: '' }
     let cleanup: (() => void) | null = null
 
     const close = (): void => {
@@ -234,7 +244,6 @@ function pageAgent(palette: string): void {
       const x = document.createElement('button')
       x.className = 'x'
       x.textContent = '×'
-      x.title = '닫기'
       x.addEventListener('click', close)
       head.append(title, x)
       const body = document.createElement('div')
@@ -244,11 +253,10 @@ function pageAgent(palette: string): void {
       const note = document.createElement('span')
       note.className = 'note'
       const copy = document.createElement('button')
-      copy.textContent = '복사'
       copy.addEventListener('click', () => {
         const done = (): void => {
-          copy.textContent = '복사됨'
-          setTimeout(() => (copy.textContent = '복사'), 1500)
+          copy.textContent = labels.copied
+          setTimeout(() => (copy.textContent = labels.copy), 1500)
         }
         const fallback = (): void => {
           const area = document.createElement('textarea')
@@ -267,7 +275,7 @@ function pageAgent(palette: string): void {
       box.append(head, body, foot)
       root.append(style, box)
       document.documentElement.append(host)
-      parts = { title, body, note, copy }
+      parts = { title, body, note, copy, x }
 
       // Below the selection, or above it when there's no room; always inside the viewport.
       const place = (): void => {
@@ -295,8 +303,9 @@ function pageAgent(palette: string): void {
       }
     }
 
-    function popup(content: PopupContent | null, base: BaseTheme): void {
+    function popup(content: PopupContent | null, base: BaseTheme, words: PopupLabels): void {
       if (!content) return close()
+      labels = words
       if (!host || !host.isConnected) {
         close()
         create()
@@ -304,8 +313,10 @@ function pageAgent(palette: string): void {
       setPopupTheme(base)
       const p = parts!
       p.title.textContent = content.title
+      p.x.title = labels.close
+      p.copy.textContent = labels.copy
       text = content.state === 'done' ? (content.text ?? '') : ''
-      p.body.textContent = content.state === 'loading' ? '번역 중…' : (content.text ?? '')
+      p.body.textContent = content.state === 'loading' ? labels.translating : (content.text ?? '')
       p.body.className = content.state === 'done' ? 'body' : content.state === 'error' ? 'body error' : 'body muted'
       p.note.textContent = content.note ?? ''
       p.copy.style.display = content.state === 'done' ? '' : 'none'
@@ -356,6 +367,12 @@ export const page = {
       wc.once('destroyed', forget)
     }
     const base = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-    return run<void>(wc, `api.popup(${arg(content)}, ${arg(base)})`)
+    const labels: PopupLabels = {
+      close: t('common.close'),
+      copy: t('common.copy'),
+      copied: t('common.copied'),
+      translating: t('translate.translating')
+    }
+    return run<void>(wc, `api.popup(${arg(content)}, ${arg(base)}, ${arg(labels)})`)
   }
 }

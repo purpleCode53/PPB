@@ -30,7 +30,7 @@ printf '%s\\n' '${reply}'
 await writeFile(join(profile, 'translate.json'), JSON.stringify({ target: 'ko', consented: ['claude'] }))
 
 async function launch() {
-  const env = { ...process.env, PPB_CLAUDE_MODEL: 'env-model', PPB_CLAUDE_PATH: fakeAgent, PPB_AI_AGENT: 'claude' }
+  const env = { ...process.env, PPB_LANGUAGE: 'ko', PPB_CLAUDE_MODEL: 'env-model', PPB_CLAUDE_PATH: fakeAgent, PPB_AI_AGENT: 'claude' }
   delete env.ELECTRON_RENDERER_URL
   const app = await electron.launch({ args: [repo, `--user-data-dir=${profile}`], cwd: repo, env })
   apps.push(app)
