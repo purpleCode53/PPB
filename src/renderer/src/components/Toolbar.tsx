@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import type { CapturePreview, TabInfo } from '@shared/types'
 import { errorMessage } from '../errorMessage'
 import { BookmarkStar } from './Bookmarks'
+import { TranslateButton } from './TranslateButton'
 
 interface Props {
   tab: TabInfo | null
@@ -125,6 +126,7 @@ export function Toolbar({
         />
       </form>
       <BookmarkStar tab={tab} />
+      <TranslateButton tab={tab} />
       {capturing && <span className="capture-status">캡처 중…</span>}
       {captureError && <span className="capture-status error">캡처 실패: {captureError}</span>}
       <button disabled={!tab || capturing} onClick={(e) => void openCaptureMenu(e.currentTarget)} aria-label="캡처" title="페이지 캡처">

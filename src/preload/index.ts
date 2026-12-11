@@ -11,6 +11,7 @@ import {
   type UiCommand
 } from '@shared/types'
 import { HISTORY_IPC } from '@shared/history'
+import { translateApi } from './translate'
 
 /** Subscribes to a main-process channel; returns the unsubscribe function. */
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -108,3 +109,4 @@ const api: BrowserApi = {
 }
 
 contextBridge.exposeInMainWorld('browser', api)
+contextBridge.exposeInMainWorld('translate', translateApi)

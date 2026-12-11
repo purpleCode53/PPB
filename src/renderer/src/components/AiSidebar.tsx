@@ -277,6 +277,9 @@ export function AiSidebar({
     inputRef.current?.focus()
   }, [])
 
+  // Page translation follows the agent picked here.
+  useEffect(() => window.translate.setAgent(agentId), [agentId])
+
   // Stream events into the turn of the agent that is answering.
   useEffect(
     () =>

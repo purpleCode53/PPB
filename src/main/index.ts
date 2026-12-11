@@ -24,6 +24,7 @@ import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
 import { getHistory, registerHistoryIpc } from './history'
 import { attachImage, clearAttachments, discardAttachment, imageNote, takeAttachments } from './ai/attachments'
+import { PageTranslator, registerTranslateIpc } from './translate'
 
 loadDevEnv()
 installSecurityGuards()
@@ -34,6 +35,7 @@ let ai: AiProvider | null = null
 /** Set while a question's tabs are being read; calling it abandons that question. */
 let cancelGather: (() => void) | null = null
 let bookmarks: BookmarkStore | null = null
+let translator: PageTranslator | null = null
 
 /** Pinned tabs' URLs, restored when the app starts. */
 const pinnedTabsPath = (): string => join(app.getPath('userData'), 'pinned-tabs.json')
@@ -85,6 +87,7 @@ function createWindow(): void {
       })
     }
   })
+  translator = new PageTranslator(tabs, win)
   automation = new Automation(tabs, () => (win.isDestroyed() ? null : win.webContents))
   if (loadSettings().automation.exposeEndpoint) {
     void automation.publish().then((endpoint) => console.log(`[automation] CDP endpoint: ${endpoint}`))
@@ -107,6 +110,8 @@ function createWindow(): void {
     ai = null
     automation?.stop()
     automation = null
+    translator?.dispose()
+    translator = null
     tabs?.dispose()
     tabs = null
   })
@@ -117,6 +122,7 @@ function createWindow(): void {
 
 function registerIpc(): void {
   registerCommandsIpc()
+  registerTranslateIpc(() => translator)
   handle(IPC.tabsCreate, (_e, url?: string) => tabs?.create(url))
   handle(IPC.tabsClose, (e, id: number) => {
     // Pinned tabs are closed only from the tab menu (unpin first), so a stray click can't lose them.
