@@ -21,9 +21,11 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const url = `http://127.0.0.1:${server.address().port}/`
 const apps = []
 const fakeAgent = join(profile, 'claude')
+const translation = '테마를 확인하는 번역문입니다.'
+const reply = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify([translation]) })
 await writeFile(fakeAgent, `#!/bin/sh
 cat >/dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"result":"[\"테마를 확인하는 번역문입니다.\"]"}'
+printf '%s\\n' '${reply}'
 `, { mode: 0o700 })
 await writeFile(join(profile, 'translate.json'), JSON.stringify({ target: 'ko', consented: ['claude'] }))
 
@@ -32,7 +34,9 @@ async function launch() {
   delete env.ELECTRON_RENDERER_URL
   const app = await electron.launch({ args: [repo, `--user-data-dir=${profile}`], cwd: repo, env })
   apps.push(app)
-  return { app, ui: await app.firstWindow() }
+  const ui = await app.firstWindow()
+  await ui.locator('.tab.active').waitFor()
+  return { app, ui }
 }
 
 function menu(app, label) {
@@ -86,7 +90,6 @@ try {
   await menu(app, '새 시크릿 창')
   const privateUi = await newPrivate
   await privateUi.locator('.incognito-badge').waitFor()
-  await ui.locator('.tab.active').waitFor()
   await privateUi.locator('.tab.active').waitFor()
 
   for (const base of ['light', 'dark']) {
@@ -111,7 +114,7 @@ try {
       if (color !== 'rgb(218, 238, 250)') throw new Error(`Page color changed to ${color}`)
     }, url)
     await shot(ui, `${base}-chrome-bookmarks-ai-translate.png`)
-    const translated = await app.evaluate(async ({ Menu, webContents }, url) => {
+    const translated = await app.evaluate(async ({ Menu, webContents }, { url, translation }) => {
       const wc = webContents.getAllWebContents().find((wc) => wc.getURL() === url)
       const selected = await wc.executeJavaScript(`(() => {
         const range = document.createRange()
@@ -149,7 +152,7 @@ try {
           const { root } = await wc.debugger.sendCommand('DOM.getDocument', { depth: -1, pierce: true })
           const host = find(root, (node) => node.shadowRoots?.length)
           const box = host && find(host.shadowRoots[0], (node) => node.attributes?.includes('box'))
-          const text = box && find(box, (node) => node.nodeValue?.includes('테마를 확인하는 번역문입니다.'))
+          const text = box && find(box, (node) => node.nodeValue === translation)
           if (text) {
             const { computedStyle } = await wc.debugger.sendCommand('CSS.getComputedStyleForNode', { nodeId: box.nodeId })
             return {
@@ -171,7 +174,7 @@ try {
           if (result) return result
         }
       }
-    }, url)
+    }, { url, translation })
     assert.equal(translated.color, base === 'light' ? 'rgb(255, 255, 255)' : 'rgb(37, 40, 51)')
     await writeFile(join(output, `${base}-translation-popup.png`), Buffer.from(translated.image, 'base64'))
     for (const [label, name, file] of [
