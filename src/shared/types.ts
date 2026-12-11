@@ -1,3 +1,5 @@
+import type { HistoryApi } from './history'
+
 export interface TabInfo {
   id: number
   url: string
@@ -106,7 +108,14 @@ export interface FindResult {
 }
 
 /** Commands the app menu's shortcuts hand to the UI renderer. */
-export type UiCommand = 'focus-address' | 'find' | 'find-next' | 'find-previous' | 'tab-overview' | 'passwords'
+export type UiCommand =
+  | 'focus-address'
+  | 'find'
+  | 'find-next'
+  | 'find-previous'
+  | 'tab-overview'
+  | 'passwords'
+  | 'history'
 
 /** A saved login as the UI sees it. The password itself only leaves the main process on request. */
 export interface SavedLogin {
@@ -347,6 +356,8 @@ export interface BrowserApi {
     stop(focusPage: boolean): void
     onResult(listener: (result: FindResult) => void): () => void
   }
+  /** Visited pages (src/main/history.ts). */
+  history: HistoryApi
   /** Shortcuts from the app menu that the UI handles (focus the address bar, open find, ...). */
   onCommand(listener: (command: UiCommand) => void): () => void
   passwords: {

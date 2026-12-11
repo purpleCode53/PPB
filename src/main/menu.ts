@@ -177,7 +177,10 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
       label: '방문 기록',
       submenu: [
         { label: '뒤로', accelerator: 'CmdOrCtrl+[', click: onActive((t, id) => t.back(id)) },
-        { label: '앞으로', accelerator: 'CmdOrCtrl+]', click: onActive((t, id) => t.forward(id)) }
+        { label: '앞으로', accelerator: 'CmdOrCtrl+]', click: onActive((t, id) => t.forward(id)) },
+        { type: 'separator' },
+        // Chrome's keys: Cmd+Y on macOS, Ctrl+H elsewhere (Ctrl+Y is redo there).
+        { label: '전체 방문 기록 보기', accelerator: isMac ? 'Cmd+Y' : 'Ctrl+H', click: toUi('history') }
       ]
     },
     {

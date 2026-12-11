@@ -22,6 +22,7 @@ import { registerCommandsIpc } from './commands'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
+import { getHistory, registerHistoryIpc } from './history'
 import { attachImage, clearAttachments, discardAttachment, imageNote, takeAttachments } from './ai/attachments'
 
 loadDevEnv()
@@ -71,6 +72,11 @@ function createWindow(): void {
       }
     }
   )
+  const tabManager = tabs
+  tabs.on('added', (id) => {
+    const wc = tabManager.webContentsOf(id)
+    if (wc) getHistory().track(wc)
+  })
   tabs.on('found', (id, result) => {
     if (id === tabs?.activeTabId && !win.isDestroyed()) {
       win.webContents.send(IPC.findResult, {
@@ -441,6 +447,7 @@ app.whenReady().then(() => {
   registerIpc()
   setTabResolver((contents) => tabs?.idOf(contents))
   registerPasswordIpc()
+  registerHistoryIpc(() => tabs)
   // Saved passwords are never offered or filled while an AI agent may be driving the tabs.
   setPasswordAutofillBlocked(() => automation?.agentBusy() ?? false)
   createWindow()
