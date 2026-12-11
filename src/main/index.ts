@@ -1,9 +1,11 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import {
   IPC,
   MAX_ASK_TABS,
+  isBookmarkFolder,
   type AskOptions,
+  type BookmarkMenuAction,
   type Bounds,
   type CaptureMode,
   type CapturePreview,
@@ -133,7 +135,16 @@ function registerIpc(): void {
   handle(IPC.bookmarksToggle, (_e, tabId: number) => toggleBookmark(tabId))
   handle(IPC.bookmarksRename, (_e, id: string, title: string) => bookmarks?.rename(id, title))
   handle(IPC.bookmarksRemove, (_e, id: string) => bookmarks?.remove(id))
-  handle(IPC.bookmarksMenu, (e, id: string, x: number, y: number) => showBookmarkMenu(e.sender, id, x, y))
+  handle(IPC.bookmarksCreateFolder, (_e, title: unknown, beforeId: unknown) =>
+    bookmarks && typeof title === 'string' ? bookmarks.createFolder(title, optionalId(beforeId)) : null
+  )
+  handle(IPC.bookmarksMove, (_e, id: unknown, folderId: unknown, beforeId: unknown) => {
+    if (typeof id === 'string') bookmarks?.move(id, optionalId(folderId), optionalId(beforeId))
+  })
+  handle(IPC.bookmarksMenu, (e, id: unknown, x: number, y: number) =>
+    showBookmarkMenu(e.sender, optionalId(id), Number(x) || 0, Number(y) || 0)
+  )
+  handle(IPC.layoutPageSnapshot, () => activePageSnapshot())
   on(IPC.layoutSetBounds, (_e, bounds: Bounds) => tabs?.setBounds(bounds))
   handle(IPC.aiPageContext, () => tabs?.getActivePageContext() ?? null)
   handle(IPC.aiAgents, () => listAgents())
@@ -272,24 +283,85 @@ function showTabMenu(sender: Electron.WebContents, id: number, x: number, y: num
   })
 }
 
+function optionalId(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null
+}
+
+/**
+ * The active page as a JPEG, so the UI can show it while the page view is moved away for HTML
+ * that has to sit where the page is (folder menus). Null for no page or a failed capture.
+ */
+async function activePageSnapshot(): Promise<Uint8Array | null> {
+  const id = tabs?.activeTabId
+  const wc = id != null ? tabs?.webContentsOf(id) : undefined
+  if (!wc || wc.isDestroyed()) return null
+  try {
+    const image = await Promise.race([
+      wc.capturePage(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))
+    ])
+    return image && !image.isEmpty() ? image.toJPEG(90) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Native so it is drawn above the page view. `id` is a bookmark or folder, or null for the bar's
+ * empty space. Resolves with `rename` / `new-folder` when the renderer should show a name box.
+ */
 function showBookmarkMenu(
   sender: Electron.WebContents,
-  id: string,
+  id: string | null,
   x: number,
   y: number
-): Promise<'rename' | null> {
+): Promise<BookmarkMenuAction> {
   const win = BrowserWindow.fromWebContents(sender)
-  const bookmark = bookmarks?.get(id)
-  if (!win || !bookmark) return Promise.resolve(null)
+  const store = bookmarks
+  const node = id ? store?.get(id) : undefined
+  if (!win || !store || (id && !node)) return Promise.resolve(null)
   return new Promise((resolve) => {
-    let result: 'rename' | null = null
-    Menu.buildFromTemplate([
-      { label: '열기', click: () => tabs?.activeTabId != null && tabs.navigate(tabs.activeTabId, bookmark.url) },
-      { label: '새 탭에서 열기', click: () => tabs?.create(bookmark.url) },
-      { type: 'separator' },
-      { label: '이름 바꾸기...', click: () => (result = 'rename') },
-      { label: '삭제', click: () => bookmarks?.remove(id) }
-    ]).popup({
+    let result: BookmarkMenuAction = null
+    const newFolder: MenuItemConstructorOptions = { label: '새 폴더...', click: () => (result = 'new-folder') }
+    const rename: MenuItemConstructorOptions = { label: '이름 바꾸기...', click: () => (result = 'rename') }
+    let template: MenuItemConstructorOptions[]
+    if (!node) {
+      template = [newFolder]
+    } else if (isBookmarkFolder(node)) {
+      template = [
+        rename,
+        { label: '삭제...', click: () => void deleteFolder(win, node.id) },
+        { type: 'separator' },
+        newFolder
+      ]
+    } else {
+      const folders = store.folders()
+      const moveTo: MenuItemConstructorOptions[] = [
+        ...(node.folderId
+          ? [
+              { label: '폴더에서 꺼내기 (북마크 바)', click: () => store.move(node.id, null, null) },
+              ...(folders.length > 1 ? [{ type: 'separator' as const }] : [])
+            ]
+          : []),
+        ...folders
+          .filter((f) => f.id !== node.folderId)
+          .map((f) => ({ label: f.title, click: () => store.move(node.id, f.id, null) }))
+      ]
+      template = [
+        { label: '열기', click: () => tabs?.activeTabId != null && tabs.navigate(tabs.activeTabId, node.url) },
+        { label: '새 탭에서 열기', click: () => tabs?.create(node.url) },
+        { type: 'separator' },
+        rename,
+        {
+          label: '폴더로 이동',
+          submenu: moveTo.length > 0 ? moveTo : [{ label: '폴더가 없습니다', enabled: false }]
+        },
+        { label: '삭제', click: () => store.remove(node.id) },
+        { type: 'separator' },
+        newFolder
+      ]
+    }
+    Menu.buildFromTemplate(template).popup({
       window: win,
       x: Math.round(x),
       y: Math.round(y),
@@ -297,6 +369,25 @@ function showBookmarkMenu(
       callback: () => setTimeout(() => resolve(result))
     })
   })
+}
+
+/** Deletes a folder; when it holds bookmarks, asks whether they go back to the bar (the default) or go too. */
+async function deleteFolder(win: BrowserWindow, id: string): Promise<void> {
+  const folder = bookmarks?.get(id)
+  if (!bookmarks || !folder) return
+  const count = bookmarks.children(id).length
+  if (count === 0) return bookmarks.removeFolder(id, false)
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: `'${folder.title}' 폴더를 삭제할까요?`,
+    detail: `폴더 안에 북마크 ${count}개가 있습니다. 폴더만 삭제하면 북마크는 북마크 바로 돌아옵니다.`,
+    buttons: ['폴더만 삭제', '북마크까지 삭제', '취소'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  })
+  if (response === 2) return
+  bookmarks.removeFolder(id, response === 1)
 }
 
 /** Captures waiting in a preview, by id. Removed when the preview closes. */
