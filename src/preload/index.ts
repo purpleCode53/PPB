@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC,
   type AiEvent,
-  type Bookmark,
+  type BookmarkNode,
   type BrowserApi,
   type ConfirmRequest,
   type FindResult,
@@ -41,11 +41,14 @@ const api: BrowserApi = {
     toggle: (tabId) => ipcRenderer.invoke(IPC.bookmarksToggle, tabId),
     rename: (id, title) => ipcRenderer.invoke(IPC.bookmarksRename, id, title),
     remove: (id) => ipcRenderer.invoke(IPC.bookmarksRemove, id),
+    createFolder: (title, beforeId) => ipcRenderer.invoke(IPC.bookmarksCreateFolder, title, beforeId),
+    move: (id, folderId, beforeId) => ipcRenderer.invoke(IPC.bookmarksMove, id, folderId, beforeId),
     showMenu: (id, x, y) => ipcRenderer.invoke(IPC.bookmarksMenu, id, x, y),
-    onChange: (listener) => listen<Bookmark[]>(IPC.bookmarksChanged, listener)
+    onChange: (listener) => listen<BookmarkNode[]>(IPC.bookmarksChanged, listener)
   },
   layout: {
-    setContentBounds: (bounds) => ipcRenderer.send(IPC.layoutSetBounds, bounds)
+    setContentBounds: (bounds) => ipcRenderer.send(IPC.layoutSetBounds, bounds),
+    pageSnapshot: () => ipcRenderer.invoke(IPC.layoutPageSnapshot)
   },
   ai: {
     getPageContext: () => ipcRenderer.invoke(IPC.aiPageContext),

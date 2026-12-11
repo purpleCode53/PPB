@@ -1513,3 +1513,132 @@ body.resizing-sidebar * {
   color: var(--text-dim);
   font-size: 12px;
 }
+
+/* Bookmark folders (bar button + dropdown) and drag-and-drop markers. */
+.bookmark {
+  position: relative;
+}
+
+.bookmark-folder-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-dim);
+}
+
+.bookmark-folder.open {
+  background: var(--bg-hover);
+}
+
+.bookmark.drop-before::before,
+.bookmark.drop-after::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.bookmark.drop-before::before {
+  left: -2px;
+}
+
+.bookmark.drop-after::after {
+  right: -2px;
+}
+
+.bookmark.drop-into {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Still image of the page, shown while the page view is moved away for a folder menu. */
+.page-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.bookmark-menu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: 320px;
+  padding: 4px;
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.18);
+  user-select: none;
+}
+
+.bookmark-menu.drop-end {
+  box-shadow:
+    inset 0 -2px 0 var(--accent),
+    0 12px 32px rgba(16, 24, 40, 0.18);
+}
+
+.bookmark-menu-item {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+
+.bookmark-menu-item:hover,
+.bookmark-menu-item:focus-visible {
+  background: var(--bg-hover);
+}
+
+.bookmark-menu-item .tab-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.bookmark-menu-item.drop-before::before,
+.bookmark-menu-item.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.bookmark-menu-item.drop-before::before {
+  top: -1px;
+}
+
+.bookmark-menu-item.drop-after::after {
+  bottom: -1px;
+}
+
+.bookmark-menu-empty {
+  padding: 6px 10px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.bookmark-menu .bookmark-rename {
+  width: auto;
+  margin: 2px 0;
+}

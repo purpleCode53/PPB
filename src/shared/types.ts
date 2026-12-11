@@ -14,13 +14,35 @@ export interface TabInfo {
   pinned: boolean
 }
 
-/** A saved page, shown in the bookmarks bar under the toolbar. */
+/** A saved page, shown in the bookmarks bar under the toolbar (or in one of its folders). */
 export interface Bookmark {
   id: string
   url: string
   title: string
   favicon?: string
+  /** The folder it sits in; absent for bookmarks on the bar itself. */
+  folderId?: string
 }
+
+/** A folder on the bookmarks bar. Folders hold bookmarks only (one level, no nesting). */
+export interface BookmarkFolder {
+  id: string
+  kind: 'folder'
+  title: string
+}
+
+/**
+ * Bookmarks and folders, stored as one flat list (`bookmarks.json`): the bar shows the entries
+ * without `folderId` in list order, and a folder shows its bookmarks in list order.
+ */
+export type BookmarkNode = Bookmark | BookmarkFolder
+
+export function isBookmarkFolder(node: BookmarkNode): node is BookmarkFolder {
+  return (node as BookmarkFolder).kind === 'folder'
+}
+
+/** What the renderer should do after the native bookmark menu closes. */
+export type BookmarkMenuAction = 'rename' | 'new-folder' | null
 
 export interface LoadError {
   /** Chromium net error code, e.g. -105. */
@@ -270,17 +292,31 @@ export interface BrowserApi {
     showMenu(id: number, x: number, y: number): Promise<void>
   }
   bookmarks: {
-    list(): Promise<Bookmark[]>
-    /** Adds the tab's page, or removes it if already saved (the star button, Cmd+D). */
+    list(): Promise<BookmarkNode[]>
+    /** Adds the tab's page at the end of the bar, or removes it (wherever it is) if already saved (the star button, Cmd+D). */
     toggle(tabId: number): Promise<void>
+    /** Renames a bookmark or a folder. */
     rename(id: string, title: string): Promise<void>
+    /** Removes a bookmark (a folder's bookmarks go back to the bar in its place). */
     remove(id: string): Promise<void>
-    /** Pops up the native bookmark menu (open in new tab, rename, delete) at (x, y); resolves with `rename` when chosen. */
-    showMenu(id: string, x: number, y: number): Promise<'rename' | null>
-    onChange(listener: (bookmarks: Bookmark[]) => void): () => void
+    /** Adds a folder to the bar before `beforeId` (null: at the end); resolves with its id. */
+    createFolder(title: string, beforeId: string | null): Promise<string | null>
+    /**
+     * Moves a bookmark or folder into `folderId` (null: the bar itself), before the sibling
+     * `beforeId` (null: at the end). Folders only move on the bar.
+     */
+    move(id: string, folderId: string | null, beforeId: string | null): Promise<void>
+    /**
+     * Pops up the native menu for a bookmark or folder (`id`), or for the bar's empty space (null),
+     * at (x, y). Resolves with what the renderer should do next (inline rename / new folder name).
+     */
+    showMenu(id: string | null, x: number, y: number): Promise<BookmarkMenuAction>
+    onChange(listener: (bookmarks: BookmarkNode[]) => void): () => void
   }
   layout: {
     setContentBounds(bounds: Bounds): void
+    /** JPEG of the active page as it looks now, shown in its place while HTML has to cover it (folder menus). */
+    pageSnapshot(): Promise<Uint8Array | null>
   }
   ai: {
     getPageContext(): Promise<PageContext | null>
@@ -382,8 +418,11 @@ export const IPC = {
   bookmarksRename: 'bookmarks:rename',
   bookmarksRemove: 'bookmarks:remove',
   bookmarksMenu: 'bookmarks:menu',
+  bookmarksCreateFolder: 'bookmarks:create-folder',
+  bookmarksMove: 'bookmarks:move',
   bookmarksChanged: 'bookmarks:changed',
   layoutSetBounds: 'layout:set-bounds',
+  layoutPageSnapshot: 'layout:page-snapshot',
   aiPageContext: 'ai:page-context',
   aiAgents: 'ai:agents',
   aiAsk: 'ai:ask',

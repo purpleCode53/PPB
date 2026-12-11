@@ -92,7 +92,44 @@ export function App(): React.JSX.Element {
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const loadError = active?.loadError ?? null
   // The native page view is drawn above all HTML; shrink it away while HTML must show there.
-  const hidePage = previewOpen || overviewOpen || passwordsOpen || loadError !== null
+  const hidePageForUi = previewOpen || overviewOpen || passwordsOpen || loadError !== null
+  const hidePageForUiRef = useRef(hidePageForUi)
+  hidePageForUiRef.current = hidePageForUi
+  /**
+   * While a bookmark folder is open its menu sits over the page: the page view is moved away and a
+   * still image of it (`url`; null when there is none) is shown in its place.
+   */
+  const [pageCover, setPageCover] = useState<{ url: string | null } | null>(null)
+  const coverToken = useRef(0)
+  const coverPage = useCallback(async (covered: boolean): Promise<void> => {
+    const token = ++coverToken.current
+    if (!covered) {
+      setPageCover((cover) => {
+        if (cover?.url) URL.revokeObjectURL(cover.url)
+        return null
+      })
+      return
+    }
+    let url: string | null = null
+    // Already hidden for other UI (error page, overview...): nothing to stand in for.
+    const jpeg = hidePageForUiRef.current ? null : await window.browser.layout.pageSnapshot().catch(() => null)
+    if (jpeg) {
+      url = URL.createObjectURL(new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }))
+      // Decode first, so moving the page away never shows an empty frame.
+      const image = new Image()
+      image.src = url
+      await image.decode().catch(() => undefined)
+    }
+    if (token !== coverToken.current) {
+      if (url) URL.revokeObjectURL(url)
+      return
+    }
+    setPageCover((cover) => {
+      if (cover?.url) URL.revokeObjectURL(cover.url)
+      return { url }
+    })
+  }, [])
+  const hidePage = hidePageForUi || pageCover !== null
 
   // The page itself is a native WebContentsView; keep it aligned with the empty content area.
   useLayoutEffect(() => {
@@ -149,7 +186,7 @@ export function App(): React.JSX.Element {
         aiBusy={aiBusy}
         onTakeOver={takeOver}
       />
-      <BookmarksBar activeTabId={state.activeId} />
+      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} />
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       {state.activeId !== null && offers[state.activeId] && (
         <PasswordBar
@@ -162,6 +199,7 @@ export function App(): React.JSX.Element {
       )}
       <div className="main" style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
         <div className="content" ref={contentRef}>
+          {pageCover?.url && !hidePageForUi && <img className="page-cover" src={pageCover.url} alt="" draggable={false} />}
           {loadError && active && (
             <LoadErrorView
               key={`${active.id}:${loadError.url}`}
