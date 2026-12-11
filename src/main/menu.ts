@@ -154,6 +154,8 @@ export function buildAppMenu({ getTabs, createWindow, toggleBookmark }: MenuDeps
         hidden('CmdOrCtrl+=', onActive((t, id) => t.zoom(id, 1))),
         { label: '축소', accelerator: 'CmdOrCtrl+-', click: onActive((t, id) => t.zoom(id, -1)) },
         { type: 'separator' },
+        { label: '다운로드 보기', accelerator: 'CmdOrCtrl+Shift+J', click: toUi('downloads') },
+        { type: 'separator' },
         { role: 'togglefullscreen', label: '전체 화면 전환' },
         { type: 'separator' },
         {

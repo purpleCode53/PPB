@@ -1,0 +1,167 @@
+/* Downloads: toolbar button, "done" bar and the 다운로드 dialog (⇧⌘J). */
+
+.toolbar button.dl-button {
+  position: relative;
+}
+
+.dl-button.active {
+  color: var(--accent);
+}
+
+.dl-ring-track {
+  stroke: var(--border);
+  stroke-width: 1.6;
+}
+
+.dl-ring {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.25s linear;
+}
+
+.dl-ring.spin {
+  transform-origin: 8px 8px;
+  animation: dl-spin 1.2s linear infinite;
+}
+
+@keyframes dl-spin {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.dl-arrow {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dl-count {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.dl-bar .password-bar-key {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.password-bar.dl-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.password-bar.dl-bar .dl-bar-close {
+  border: 0;
+  padding: 0 6px;
+}
+
+.dl-dialog .dl-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+
+.dl-dialog button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dl-list {
+  min-height: 200px;
+}
+
+.dl-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dl-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.dl-row.dim .dl-name {
+  color: var(--text-dim);
+}
+
+.dl-name.missing {
+  text-decoration: line-through;
+}
+
+.dl-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.dl-status.missing {
+  color: var(--danger);
+}
+
+.dl-url {
+  margin-top: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--text-dim);
+  user-select: text;
+}
+
+.dl-progress {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.dl-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.dl-progress.unknown > div {
+  animation: dl-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes dl-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+.dl-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}

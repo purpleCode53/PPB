@@ -16,6 +16,8 @@ interface Props {
   aiBusy?: string | null
   /** Stops the agent at once and hands the browser back to the user. */
   onTakeOver?: () => void
+  /** Buttons that come and go on their own (e.g. downloads), before the AI button. */
+  extraButtons?: React.ReactNode
 }
 
 export function Toolbar({
@@ -26,7 +28,8 @@ export function Toolbar({
   overviewOpen,
   onToggleOverview,
   aiBusy,
-  onTakeOver
+  onTakeOver,
+  extraButtons
 }: Props): React.JSX.Element {
   const api = window.browser.tabs
   const [input, setInput] = useState('')
@@ -145,6 +148,7 @@ export function Toolbar({
           <rect x="9" y="9" width="5" height="4.5" rx="1" />
         </svg>
       </button>
+      {extraButtons}
       {aiBusy && (
         <button
           className="ai-driving-pill"

@@ -19,6 +19,7 @@ import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { registerPasswordIpc, setPasswordAutofillBlocked } from './passwords'
 import { registerCommandsIpc } from './commands'
+import { registerDownloads } from './downloads'
 import { capturePage, copyCapture, saveCapture, type Capture } from './capture'
 import { guardUiWindow, handle, installSecurityGuards, on, setTabResolver } from './security'
 import { BookmarkStore, readJson, writeJson } from './bookmarks'
@@ -454,6 +455,7 @@ app.whenReady().then(() => {
   setTabResolver((contents) => tabs?.idOf(contents))
   registerPasswordIpc()
   registerHistoryIpc(() => tabs)
+  registerDownloads()
   // Saved passwords are never offered or filled while an AI agent may be driving the tabs.
   setPasswordAutofillBlocked(() => automation?.agentBusy() ?? false)
   createWindow()

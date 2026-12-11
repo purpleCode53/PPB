@@ -1,4 +1,5 @@
 import type { HistoryApi } from './history'
+import type { DownloadsApi } from './downloads'
 
 export interface TabInfo {
   id: number
@@ -116,6 +117,7 @@ export type UiCommand =
   | 'tab-overview'
   | 'passwords'
   | 'history'
+  | 'downloads'
 
 /** A saved login as the UI sees it. The password itself only leaves the main process on request. */
 export interface SavedLogin {
@@ -396,6 +398,8 @@ export interface BrowserApi {
     /** Drops an attachment that wasn't sent (chip removed). */
     discardAttachment(id: number): Promise<void>
   }
+  /** Download history (src/main/downloads.ts). */
+  downloads: DownloadsApi
 }
 
 export const IPC = {
