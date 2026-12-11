@@ -47,6 +47,24 @@ async function launch() {
   const env = { ...process.env, PPB_CLAUDE_PATH: fakeClaude }
   delete env.ELECTRON_RENDERER_URL
   app = await electron.launch({ executablePath: electronPath, args: [root, `--user-data-dir=${profile}`], cwd: root, env })
+  // Playwright drags with CDP input, which has no OS-level button state. If the real cursor moves
+  // during a run (someone using the machine), macOS still delivers a mouseMove/mouseLeave to the
+  // window with no button down; Chromium treats it as a release and drops the drag's pointer
+  // capture mid-way. Drop those OS events: CDP never sends enter/leave, its moves have no
+  // movement delta, and while it holds a button its moves carry that button.
+  await app.evaluate(({ app, BrowserWindow }) => {
+    const ignoreRealCursor = (win) => {
+      let pressed = false
+      win.webContents.on('before-mouse-event', (event, input) => {
+        if (input.type === 'mouseEnter' || input.type === 'mouseLeave' || input.movementX || input.movementY ||
+            (pressed && input.button === 'none')) return event.preventDefault()
+        if (input.type === 'mouseDown') pressed = true
+        else if (input.type === 'mouseUp') pressed = false
+      })
+    }
+    BrowserWindow.getAllWindows().forEach(ignoreRealCursor)
+    app.on('browser-window-created', (_event, win) => ignoreRealCursor(win))
+  })
   await setUi(await app.firstWindow())
   await app.evaluate(({ session }, path) => {
     session.defaultSession.on('will-download', (_event, item) => item.setSavePath(path))
