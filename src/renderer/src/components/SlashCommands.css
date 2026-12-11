@@ -17,7 +17,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elev);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-popover);
 }
 
 .slash-item {
@@ -100,7 +100,7 @@
 }
 
 .cmd-row.invalid {
-  border-color: var(--danger, #c4362c);
+  border-color: var(--danger);
 }
 
 .cmd-row-head {
@@ -151,11 +151,11 @@
 
 .cmd-delete:hover {
   background: var(--bg-hover);
-  color: var(--danger, #c4362c);
+  color: var(--danger);
 }
 
 .cmd-error {
-  color: var(--danger, #c4362c);
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -185,13 +185,13 @@
 }
 
 .cmd-manager footer .cmd-save {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
 }
 
 .cmd-manager footer .cmd-save:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.08);
+  background: var(--accent-fill-hover);
+  color: var(--accent-hover-ink);
 }
 
 .cmd-manager footer .cmd-save:disabled {

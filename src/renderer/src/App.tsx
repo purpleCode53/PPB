@@ -15,6 +15,7 @@ import { BookmarksBar } from './components/Bookmarks'
 import { SidebarResizer } from './components/SidebarResizer'
 import { PanelDockControl, PanelDockPreview, usePanelDock } from './components/PanelDock'
 import { DownloadBar, DownloadsButton, DownloadsPanel, useDownloads } from './components/Downloads'
+import { ThemeDialog, useTheme } from './ThemeDialog'
 
 export function App(): React.JSX.Element {
   const [state, setState] = useState<TabsState>({ tabs: [], activeId: null })
@@ -35,10 +36,13 @@ export function App(): React.JSX.Element {
   const [passwordsOpen, setPasswordsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyFocus, setHistoryFocus] = useState(0)
+  const theme = useTheme()
+  const [themeOpen, setThemeOpen] = useState(false)
   const [downloadsOpen, setDownloadsOpen] = useState(false)
   const downloads = useDownloads(regularWindow)
   /** The downloads dialog follows the same one-dialog-at-a-time rule as 방문 기록 and 비밀번호 관리자. */
   const openDownloads = useCallback(() => {
+    setThemeOpen(false)
     setPasswordsOpen(false)
     setHistoryOpen(false)
     setDownloadsOpen(true)
@@ -89,14 +93,23 @@ export function App(): React.JSX.Element {
   useEffect(
     () =>
       window.browser.onCommand((command) => {
+        if (command === 'theme') {
+          setHistoryOpen(false)
+          setPasswordsOpen(false)
+          setDownloadsOpen(false)
+          setOverviewOpen(false)
+          return setThemeOpen(true)
+        }
         if (command === 'tab-overview') return setOverviewOpen((open) => !open)
         // One dialog at a time: opening one closes the others, so Esc never closes a hidden one.
         if (command === 'passwords') {
+          setThemeOpen(false)
           setHistoryOpen(false)
           setDownloadsOpen(false)
           return setPasswordsOpen(true)
         }
         if (command === 'history') {
+          setThemeOpen(false)
           setPasswordsOpen(false)
           setDownloadsOpen(false)
           setHistoryOpen(true)
@@ -127,7 +140,7 @@ export function App(): React.JSX.Element {
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null
   const loadError = active?.loadError ?? null
   // The native page view is drawn above all HTML; shrink it away while HTML must show there.
-  const hidePageForUi = previewOpen || overviewOpen || passwordsOpen || historyOpen || downloadsOpen || loadError !== null
+  const hidePageForUi = themeOpen || previewOpen || overviewOpen || passwordsOpen || historyOpen || downloadsOpen || loadError !== null
   const hidePageForUiRef = useRef(hidePageForUi)
   hidePageForUiRef.current = hidePageForUi
   /**
@@ -229,7 +242,7 @@ export function App(): React.JSX.Element {
         onTakeOver={takeOver}
         extraButtons={regularWindow && <DownloadsButton entries={downloads} onOpen={toggleDownloads} />}
       />
-      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} dialogOpen={historyOpen || passwordsOpen || downloadsOpen} />
+      <BookmarksBar activeTabId={state.activeId} onCoverPage={coverPage} dialogOpen={themeOpen || historyOpen || passwordsOpen || downloadsOpen} />
       {regularWindow && <DownloadBar entries={downloads} onShowAll={openDownloads} />}
       {findOpen && <FindBar focusToken={findFocus} step={findStep} onClose={closeFind} />}
       {state.activeId !== null && offers[state.activeId] && (
@@ -280,6 +293,7 @@ export function App(): React.JSX.Element {
           <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
         )}
       </div>
+      {themeOpen && theme && <ThemeDialog theme={theme} onClose={() => setThemeOpen(false)} />}
       {preview && (
         <CapturePreview key={preview.id} preview={preview} onClose={closePreview} onAskAi={regularWindow ? askAiAboutCapture : undefined} />
       )}

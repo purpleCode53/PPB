@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeTheme, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import {
   IPC,
   MAX_ASK_TABS,
@@ -15,6 +15,7 @@ import {
 import { MAX_TABS_TEXT, TabManager } from './tabs'
 import { createAiProvider, listAgents, type AiProvider } from './ai'
 import { Automation } from './automation'
+import { registerThemeIpc } from './theme'
 import { loadDevEnv, loadSettings } from './settings'
 import { buildAppMenu } from './menu'
 import { registerPasswordIpc, setPasswordAutofillBlocked } from './passwords'
@@ -54,7 +55,7 @@ function createWindow(privateWindow = false): void {
     minWidth: 640,
     minHeight: 400,
     show: false,
-    backgroundColor: privateWindow ? '#242631' : '#eef0f3',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#222530' : '#eef0f3',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {
@@ -501,6 +502,7 @@ app.whenReady().then(() => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.bookmarksChanged, list)
   })
   buildAppMenu({ getTabs: (win) => tabsFor(win?.webContents), createWindow, toggleBookmark })
+  registerThemeIpc()
   registerIpc()
   setTabResolver((contents) => {
     for (const tabs of windowTabs.values()) {
