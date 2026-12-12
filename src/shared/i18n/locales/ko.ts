@@ -299,6 +299,8 @@ const messages = {
   'overview.closeTitle': '닫기 (Esc)',
   'overview.pinned': '고정된 탭',
   'overview.closeTab': '{title} 탭 닫기',
+  'overview.liveHint': '카드 안의 페이지를 바로 조작할 수 있습니다. 탭으로 이동하려면 제목 줄을 누르세요.',
+  'overview.openTab': '{title} 탭으로 이동',
   'find.placeholder': '페이지에서 찾기',
   'find.previous': '이전 결과',
   'find.previousTitle': '이전 (⇧⌘G)',

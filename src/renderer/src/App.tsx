@@ -296,7 +296,12 @@ export function App(): React.JSX.Element {
         )}
         {dock.preview?.side && <PanelDockPreview side={dock.preview.side} size={dock.previewSize} />}
         {overviewOpen && (
-          <TabOverview state={state} onClose={() => setOverviewOpen(false)} keyboard={!previewOpen} />
+          <TabOverview
+            state={state}
+            onClose={() => setOverviewOpen(false)}
+            keyboard={!previewOpen}
+            live={!(themeOpen || modelsOpen || previewOpen || passwordsOpen || historyOpen || downloadsOpen || docking || pageCover !== null)}
+          />
         )}
       </div>
       {themeOpen && theme && <ThemeDialog theme={theme} onClose={() => setThemeOpen(false)} />}

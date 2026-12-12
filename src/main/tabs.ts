@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { BrowserWindow, WebContentsView, type Session, type WebContents } from 'electron'
-import type { Bounds, LoadError, PageContext, TabInfo, TabThumbnail, TabsState } from '@shared/types'
+import { MAX_LIVE_OVERVIEW, type Bounds, type LoadError, type OverviewCell, type PageContext, type TabInfo, type TabThumbnail, type TabsState } from '@shared/types'
 import { isIncognito } from './incognito'
 import { resolveInput } from './url'
 import { openExternalSafely } from './security'
@@ -13,6 +13,8 @@ import { t } from './i18n'
 const MAX_CLOSED_TABS = 25
 /** Width of tab-overview thumbnails, in pixels (about 2× the card size, for Retina). */
 const THUMBNAIL_WIDTH = 560
+/** Smallest zoom Chromium allows; overview cards never scale a page below it. */
+const MIN_ZOOM = 0.25
 /** Chrome's zoom steps, as factors. */
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
 /** Cap on page text handed to the AI layer, to keep prompts bounded. */
@@ -50,12 +52,19 @@ interface Tab {
   favicon?: string
   loadError?: LoadError
   pinned: boolean
+  /**
+   * A main-frame navigation to a new document has started and not committed yet. The page still
+   * reports the old site, so the overview must not scale it down: that would be the old site again.
+   */
+  navigating?: boolean
 }
 
 export interface TabEvents {
   added: [id: number]
   removed: [id: number]
   found: [id: number, result: Electron.Result]
+  /** A page shown live in the overview took keyboard focus. */
+  overviewFocus: [id: number]
 }
 
 /**
@@ -78,6 +87,18 @@ export class TabManager extends EventEmitter<TabEvents> {
   private fullscreenChanged = new Set<number>()
   private readonly windowFullscreen: WindowFullscreen
   private readonly session: Session
+  /**
+   * While the all-tabs overview is open: the card each live page sits in. Every page in it is
+   * attached to the window, scaled down with page zoom, and takes real input.
+   */
+  private overview: Map<number, Bounds> | null = null
+  /**
+   * Page zoom of each site (Chromium keeps zoom per host) before the overview scaled it down,
+   * put back when the page leaves the overview.
+   */
+  private overviewZoom = new Map<string, number>()
+  /** Width the page area last had, the full size an overview card scales a page from. */
+  private pageWidth = 0
 
   constructor(
     private readonly window: BrowserWindow,
@@ -166,7 +187,20 @@ export class TabManager extends EventEmitter<TabEvents> {
     this.tabs.set(id, tab)
 
     const wc = view.webContents
-    const emit = (): void => this.emitState()
+    // Registered before the listeners below, which lay the overview out again.
+    const settled = (): void => {
+      tab.navigating = false
+    }
+    wc.on('did-navigate', settled)
+    wc.on('did-fail-load', (_e, _code, _description, _url, isMainFrame) => {
+      if (isMainFrame) settled()
+    })
+    wc.on('did-stop-loading', settled)
+    const emit = (): void => {
+      // A page that navigated inside its overview card is scaled down again for its new site.
+      if (this.overview?.has(id)) this.layout()
+      this.emitState()
+    }
     wc.on('did-start-loading', emit)
     wc.on('did-stop-loading', emit)
     wc.on('did-navigate', emit)
@@ -175,6 +209,10 @@ export class TabManager extends EventEmitter<TabEvents> {
     // A new document starts clean: drop the last page's error screen and icon.
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      // Leaving a site while it is scaled down for the overview: give that site its zoom back first,
+      // and don't scale the page again until the new site has committed (see `navigating`).
+      tab.navigating = true
+      if (this.overview) this.restoreZoom(tab)
       if (tab.loadError || tab.favicon) {
         tab.loadError = undefined
         tab.favicon = undefined
@@ -191,6 +229,9 @@ export class TabManager extends EventEmitter<TabEvents> {
       emit()
     })
     wc.on('found-in-page', (_e, result) => this.emit('found', id, result))
+    wc.on('focus', () => {
+      if (this.overview?.has(id)) this.emit('overviewFocus', id)
+    })
     wc.on('enter-html-full-screen', () => this.onPageFullscreen(id, true))
     wc.on('leave-html-full-screen', () => this.onPageFullscreen(id, false))
     // The page closed itself (`window.close()` in a popup): drop its tab.
@@ -244,6 +285,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     }
     // A closing page may never report leaving fullscreen.
     if (this.fullscreenId === id) this.onPageFullscreen(id, false)
+    // Zoom belongs to the site, not the page: don't leave the site scaled down for its other tabs.
+    if (this.overview) this.restoreZoom(tab)
     this.tabs.delete(id)
     this.window.contentView.removeChildView(tab.view)
     if (!tab.wc.isDestroyed()) tab.wc.close()
@@ -267,13 +310,14 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (this.activeId !== null && this.activeId !== id) {
       const prev = this.tabs.get(this.activeId)
       if (prev) {
-        this.window.contentView.removeChildView(prev.view)
+        // The overview places every page itself.
+        if (!this.overview) this.window.contentView.removeChildView(prev.view)
         // The find bar closes on tab switch; don't leave its highlights behind.
         prev.view.webContents.stopFindInPage('keepSelection')
       }
     }
     this.activeId = id
-    this.window.contentView.addChildView(tab.view)
+    if (!this.overview) this.window.contentView.addChildView(tab.view)
     this.layout()
     this.emitState()
   }
@@ -287,8 +331,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!tab) return
     this.fullscreenChanged.add(id)
     if (fullscreen) {
-      // Only the visible tab may cover the window.
-      if (id !== this.activeId) return exitPageFullscreen(tab.wc)
+      // Only the visible tab may cover the window, and not from an overview card.
+      if (id !== this.activeId || this.overview) return exitPageFullscreen(tab.wc)
       this.fullscreenId = id
       // Leave a fullscreen window the user chose alone; otherwise the page gets the screen.
       if (this.windowFullscreen.managed || !this.window.isFullScreen()) this.windowFullscreen.set(true)
@@ -330,8 +374,10 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   /** Places the active tab: the page area, or the whole window while its page is fullscreen. */
   private layout(): void {
+    if (this.window.isDestroyed()) return
+    if (this.overview) return this.layoutOverview(this.overview)
     const tab = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
-    if (!tab || this.window.isDestroyed()) return
+    if (!tab) return
     if (this.fullscreenId === tab.id) {
       const [width, height] = this.window.getContentSize()
       tab.view.setBounds({ x: 0, y: 0, width, height })
@@ -415,7 +461,100 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   setBounds(bounds: Bounds): void {
     this.bounds = bounds
+    if (bounds.width > 0) this.pageWidth = bounds.width
     this.layout()
+  }
+
+  /**
+   * Starts, moves or ends the all-tabs overview (from the UI, so checked here): a list of cards
+   * shows those tabs live, `null` puts the active tab back in the page area.
+   */
+  setOverview(input: unknown): void {
+    if (input === null || input === undefined) {
+      if (this.overview) this.endOverview()
+      return
+    }
+    if (!Array.isArray(input)) return
+    const cells = new Map<number, Bounds>()
+    for (const cell of input.slice(0, MAX_LIVE_OVERVIEW) as Partial<OverviewCell>[]) {
+      const { id, x, y, width, height } = cell ?? {}
+      if (typeof id !== 'number' || !this.tabs.has(id)) continue
+      const n = [x, y, width, height]
+      if (!n.every((v) => typeof v === 'number' && Number.isFinite(v))) continue
+      const [cx, cy, cw, ch] = (n as number[]).map(Math.round)
+      if (cw < 1 || ch < 1) continue
+      cells.set(id, { x: cx, y: cy, width: cw, height: ch })
+    }
+    // A page must not stay in fullscreen behind the overview.
+    this.exitFullscreenTab()
+    this.overview = cells
+    this.layout()
+  }
+
+  get overviewOpen(): boolean {
+    return this.overview !== null
+  }
+
+  /** Places every live overview page in its card and takes the others off the window. */
+  private layoutOverview(cells: Map<number, Bounds>): void {
+    const content = this.window.contentView
+    const attached = new Set(content.children)
+    // Pages scale from the size they have as a tab, so a card looks like the tab, only smaller.
+    const fullWidth = this.pageWidth || this.window.getContentSize()[0]
+    // Remember every card's zoom before scaling any: scaling one page scales its whole site.
+    for (const id of cells.keys()) {
+      const tab = this.tabs.get(id)
+      if (tab) this.saveZoom(tab)
+    }
+    for (const tab of this.tabs.values()) {
+      const cell = cells.get(tab.id)
+      if (!cell) {
+        if (attached.has(tab.view)) content.removeChildView(tab.view)
+        continue
+      }
+      if (!attached.has(tab.view)) content.addChildView(tab.view)
+      tab.view.setBounds(cell)
+      this.scaleForOverview(tab, Math.min(1, Math.max(MIN_ZOOM, cell.width / Math.max(1, fullWidth))))
+    }
+  }
+
+  /** Back from the overview: every page gets its zoom back and only the active tab stays on the window. */
+  private endOverview(): void {
+    this.overview = null
+    const content = this.window.contentView
+    const attached = new Set(content.children)
+    for (const tab of this.tabs.values()) {
+      this.restoreZoom(tab)
+      if (tab.id !== this.activeId && attached.has(tab.view)) content.removeChildView(tab.view)
+    }
+    this.overviewZoom.clear()
+    const active = this.activeId !== null ? this.tabs.get(this.activeId) : undefined
+    if (active && !attached.has(active.view)) content.addChildView(active.view)
+    this.layout()
+  }
+
+  /** Remembers the user's own zoom of the tab's site, once (Chromium shares it between the site's tabs). */
+  private saveZoom(tab: Tab): void {
+    const wc = tab.wc
+    if (wc.isDestroyed() || tab.navigating) return
+    const site = zoomSite(tab)
+    if (site !== null && !this.overviewZoom.has(site)) this.overviewZoom.set(site, wc.getZoomFactor())
+  }
+
+  private scaleForOverview(tab: Tab, factor: number): void {
+    const wc = tab.wc
+    if (wc.isDestroyed() || tab.navigating) return
+    this.saveZoom(tab)
+    if (zoomSite(tab) === null) return
+    if (Math.abs(wc.getZoomFactor() - factor) > 0.001) wc.setZoomFactor(factor)
+  }
+
+  private restoreZoom(tab: Tab): void {
+    const wc = tab.wc
+    if (wc.isDestroyed()) return
+    const site = zoomSite(tab)
+    const saved = site === null ? undefined : this.overviewZoom.get(site)
+    if (saved !== undefined && Math.abs(wc.getZoomFactor() - saved) > 0.001) wc.setZoomFactor(saved)
   }
 
   /** Text snapshot of the active page, used as context for AI features. */
@@ -470,6 +609,8 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Closes every tab's page. Pages outlive their window otherwise (and keep playing audio, etc.). */
   dispose(): void {
     const pages = [...this.tabs.values()]
+    if (this.overview) pages.forEach((tab) => this.restoreZoom(tab))
+    this.overview = null
     this.tabs.clear()
     for (const tab of pages) {
       if (!tab.wc.isDestroyed()) tab.wc.close()
@@ -559,5 +700,31 @@ export class TabManager extends EventEmitter<TabEvents> {
         this.onPinnedChange(JSON.parse(pinned))
       }
     }
+  }
+}
+
+/**
+ * Chromium keeps one zoom for all error pages (they are chrome-error://chromewebdata documents),
+ * apart from the zoom of the site that failed. Not a host name, so it can't clash with one.
+ */
+const ERROR_PAGE_SITE = 'chrome-error://chromewebdata'
+
+/** The zoom key of what the tab shows now: its error page, or its site. */
+function zoomSite(tab: Tab): string | null {
+  return tab.loadError ? ERROR_PAGE_SITE : urlZoomSite(tab.wc.getURL())
+}
+
+/**
+ * What Chromium keys page zoom by (`net::GetHostOrSpecFromURL`): the host name without port or
+ * scheme, so localhost:3000 and localhost:5173 (and http/https) share one zoom; the whole URL
+ * for URLs without a host (file:, about:blank, data:).
+ */
+function urlZoomSite(url: string): string | null {
+  if (!url) return null
+  try {
+    const host = new URL(url).hostname.replace(/\.$/, '')
+    return host || url
+  } catch {
+    return null
   }
 }
