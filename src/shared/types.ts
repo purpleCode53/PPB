@@ -164,6 +164,20 @@ export interface TabThumbnail {
   jpeg: Uint8Array | null
 }
 
+/**
+ * Where one tab's live page goes in the all-tabs overview: a card's preview area, in window
+ * coordinates (CSS pixels of the UI). The page is shown there, scaled down, and stays usable.
+ */
+export interface OverviewCell extends Bounds {
+  id: number
+}
+
+/**
+ * Most tabs the overview shows live at once. Each live card is a page rendering and running at
+ * full speed, so the others (cards scrolled out of view, or past this many) show a snapshot.
+ */
+export const MAX_LIVE_OVERVIEW = 12
+
 /** API exposed to the browser UI renderer via the preload script. */
 /** CLI coding agents PPB can talk to, using the user's own installed CLI and login. */
 export type AiAgentId = 'claude' | 'codex'
@@ -321,6 +335,13 @@ export interface BrowserApi {
     getState(): Promise<TabsState>
     /** Snapshots of every tab, in tab-strip order, for the all-tabs overview. */
     thumbnails(): Promise<TabThumbnail[]>
+    /**
+     * Shows the listed tabs' live pages over the overview's cards; `null` ends the overview and
+     * puts the active tab back in the page area. An empty list hides every page (a dialog is on top).
+     */
+    setOverviewLayout(cells: OverviewCell[] | null): void
+    /** A page in the overview took keyboard focus (it was clicked). */
+    onOverviewFocus(listener: (id: number) => void): () => void
     onState(listener: (state: TabsState) => void): () => void
     /** Pops up the native tab menu (pin/unpin, close) at (x, y). */
     showMenu(id: number, x: number, y: number): Promise<void>
@@ -451,6 +472,8 @@ export const IPC = {
   tabsReload: 'tabs:reload',
   tabsGetState: 'tabs:get-state',
   tabsThumbnails: 'tabs:thumbnails',
+  tabsOverviewLayout: 'tabs:overview-layout',
+  tabsOverviewFocus: 'tabs:overview-focus',
   tabsState: 'tabs:state',
   tabsMenu: 'tabs:menu',
   bookmarksList: 'bookmarks:list',

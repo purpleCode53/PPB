@@ -49,6 +49,8 @@ const api: BrowserApi = {
     reload: (id) => ipcRenderer.invoke(IPC.tabsReload, id),
     getState: () => ipcRenderer.invoke(IPC.tabsGetState),
     thumbnails: () => ipcRenderer.invoke(IPC.tabsThumbnails),
+    setOverviewLayout: (cells) => ipcRenderer.send(IPC.tabsOverviewLayout, cells),
+    onOverviewFocus: (listener) => listen<number>(IPC.tabsOverviewFocus, listener),
     onState: (listener) => {
       const handler = (_e: Electron.IpcRendererEvent, state: TabsState): void => listener(state)
       ipcRenderer.on(IPC.tabsState, handler)

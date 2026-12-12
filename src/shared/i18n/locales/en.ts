@@ -299,6 +299,8 @@ const messages: LocaleDefinition['messages'] = {
   'overview.closeTitle': 'Close (Esc)',
   'overview.pinned': 'Pinned tab',
   'overview.closeTab': 'Close tab {title}',
+  'overview.liveHint': 'Pages in the cards work as usual. Click a title row to go to that tab.',
+  'overview.openTab': 'Go to {title}',
   'find.placeholder': 'Find in page',
   'find.previous': 'Previous result',
   'find.previousTitle': 'Previous (⇧⌘G)',

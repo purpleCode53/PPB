@@ -985,6 +985,16 @@ button {
   font-size: 13px;
 }
 
+.overview-hint {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
 .overview-header button {
   width: 28px;
   height: 28px;
@@ -998,7 +1008,9 @@ button {
 .overview-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  /* Rows keep their cards' full height and the grid scrolls (auto rows would shrink to fit). */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 20px;
   padding: 16px 20px 24px;
@@ -1028,12 +1040,19 @@ button {
 }
 
 .overview-thumb {
+  /* Never squeezed: with many tabs the grid would shrink its rows to fit instead of scrolling. */
+  flex: none;
   aspect-ratio: 16 / 10;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   background: var(--bg-subtle);
+}
+
+/* The tab's live page is drawn over this area by the main process. */
+.overview-thumb.live {
+  background: var(--bg);
 }
 
 .overview-thumb img {
@@ -1051,6 +1070,7 @@ button {
 }
 
 .overview-label {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;

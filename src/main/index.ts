@@ -96,6 +96,9 @@ function createWindow(privateWindow = false): void {
     const wc = tabs.webContentsOf(id)
     if (wc) getHistory().track(wc)
   })
+  tabs.on('overviewFocus', (id) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.tabsOverviewFocus, id)
+  })
   tabs.on('found', (id, result) => {
     if (id === tabs.activeTabId && !win.isDestroyed()) {
       win.webContents.send(IPC.findResult, {
@@ -178,6 +181,7 @@ function registerIpc(): void {
   handle(IPC.tabsReload, (e, id: number) => tabsFor(e.sender)?.reload(id))
   handle(IPC.tabsGetState, (e) => tabsFor(e.sender)?.getState() ?? { tabs: [], activeId: null })
   handle(IPC.tabsThumbnails, (e) => tabsFor(e.sender)?.thumbnails() ?? [])
+  on(IPC.tabsOverviewLayout, (e, cells: unknown) => tabsFor(e.sender)?.setOverview(cells))
   handle(IPC.tabsMenu, (e, id: number, x: number, y: number) => showTabMenu(e.sender, id, x, y))
   handle(IPC.bookmarksList, () => bookmarks?.list() ?? [])
   handle(IPC.bookmarksToggle, (e, tabId: number) => toggleBookmark(tabsFor(e.sender), tabId))
