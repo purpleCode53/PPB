@@ -1,7 +1,9 @@
 // npm run build && node test/i18n/e2e.mjs [artifact-directory]
 //
 // UI language end to end, in the built app:
-//  1. first run follows the system language (--lang): ko → Korean, en-US / ja-JP → English
+//  1. first run follows the system language: --lang ko-KR → Korean, en-US / en-GB → English,
+//     ja-JP / fr-FR (no locale file) → English; without --lang, the first of the OS's preferred
+//     languages that PPB has (the list is faked in the main process: [ja, ko, en] → Korean)
 //  2. View › Language switches every window and the native menu at once, and is saved
 //  3. the choice survives a restart (even when the system language says otherwise)
 //  4. English screens: toolbar, tabs, bookmarks, AI panel, confirm card (a real safety check),
@@ -75,14 +77,29 @@ function pass(label, detail = '') {
   console.log(`PASS ${label}${detail ? `  — ${detail}` : ''}`)
 }
 
+// Loaded with -r before PPB's main script: replaces the OS's preferred languages with
+// PPB_TEST_PREFERRED_LANGUAGES (a JSON array), so the first-run match can be checked on any machine.
+const fakePreferred = join(work, 'fake-preferred-languages.cjs')
+writeFileSync(
+  fakePreferred,
+  `const { app } = require('electron')
+const list = JSON.parse(process.env.PPB_TEST_PREFERRED_LANGUAGES)
+app.getPreferredSystemLanguages = () => list
+`
+)
+
+/** `systemLang`: a --lang value, or `{ preferred: [...] }` for no --lang and a faked OS list. */
 async function launch(profile, systemLang, env = {}) {
   const e = { ...process.env }
   delete e.ELECTRON_RENDERER_URL
   delete e.PPB_LANGUAGE
   Object.assign(e, { PPB_CLAUDE_PATH: fakeClaude }, env)
+  const langArgs = typeof systemLang === 'string' ? [`--lang=${systemLang}`] : []
+  const requireArgs = typeof systemLang === 'string' ? [] : ['-r', fakePreferred]
+  if (typeof systemLang !== 'string') e.PPB_TEST_PREFERRED_LANGUAGES = JSON.stringify(systemLang.preferred)
   const app = await electron.launch({
     executablePath: electronPath,
-    args: [root, `--lang=${systemLang}`, `--user-data-dir=${profile}`],
+    args: [...requireArgs, root, ...langArgs, `--user-data-dir=${profile}`],
     cwd: root,
     env: e
   })
@@ -183,17 +200,24 @@ const tabText = (app, windowIndex = 0) =>
 
 // ---- 1. first run follows the system language ----
 
-for (const [system, expected] of [['ko-KR', 'ko'], ['en-US', 'en'], ['ja-JP', 'en']]) {
-  const profile = join(work, `first-${system}`)
+for (const [system, expected] of [
+  ['ko-KR', 'ko'], ['en-US', 'en'], ['en-GB', 'en'], ['ja-JP', 'en'], ['fr-FR', 'en'],
+  [{ preferred: ['ja-JP', 'ko-KR', 'en-US'] }, 'ko'],
+  [{ preferred: ['en-GB', 'ko-KR'] }, 'en'],
+  [{ preferred: ['ja-JP', 'fr-FR'] }, 'en']
+]) {
+  const name = typeof system === 'string' ? system : `preferred ${system.preferred.join(',')}`
+  const profile = join(work, `first-${name.replace(/[^\w-]/g, '_')}`)
   const { app, ui } = await launch(profile, system)
-  const locale = await app.evaluate(({ app }) => app.getLocale())
-  await until(async () => (await uiLang(ui)) === expected, `${system}: UI should be ${expected}`)
+  const locale = await app.evaluate(({ app }) => `${app.getLocale()}; preferred ${app.getPreferredSystemLanguages().join(',')}`)
+  await until(async () => (await uiLang(ui)) === expected, `${name}: UI should be ${expected}`)
   const placeholder = await ui.locator('.toolbar input').getAttribute('placeholder')
   const menus = await menuLabels(app)
   const saved = existsSync(join(profile, 'settings.json')) ? JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8')).language : undefined
   assert.equal(saved, undefined, 'the system language is not written to settings.json')
   assert.equal(placeholder, expected === 'ko' ? '검색어 또는 URL 입력' : 'Search or enter URL')
-  pass(`first run, system ${system} (app.getLocale() = ${locale}) → ${expected}`, `${placeholder} · menu ${menus.join('/')}`)
+  assert.equal((await ui.evaluate(() => window.translate.prefs())).target, expected, 'translation follows the UI language')
+  pass(`first run, system ${name} (app.getLocale() = ${locale}) → ${expected}`, `${placeholder} · menu ${menus.join('/')}`)
   await app.close()
 }
 

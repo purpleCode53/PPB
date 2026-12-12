@@ -2,7 +2,7 @@ import { app, BrowserWindow, webContents, type WebContents } from 'electron'
 import {
   I18N_IPC,
   isLanguage,
-  languageForLocale,
+  languageForLocales,
   translate,
   type Language,
   type LanguageState,
@@ -16,18 +16,31 @@ import { envLanguage, loadSettings, saveLanguage } from './settings'
 /**
  * The UI language in the main process: native menus, dialogs, errors shown in the UI, and the
  * bundled pages in tabs (new tab, incognito notice). The setting lives in settings.json
- * (`language`); until the user picks one, PPB follows the system language (`app.getLocale()`).
+ * (`language`); until the user picks one, PPB follows the system language: the first of the OS's
+ * preferred languages that PPB has, else English (see systemLocales).
  */
 
 let current: Language | null = null
 let chosen = false
 const listeners = new Set<(language: Language) => void>()
 
+/**
+ * The system's locales, most preferred first. A `--lang` switch (tests, `electron . --lang=ko-KR`)
+ * sets only app.getLocale(), so it wins over the OS list; otherwise the OS's preferred languages
+ * (System Settings › Language & Region on macOS), and app.getLocale() when that list is empty.
+ * Both are only meaningful once the app is ready.
+ */
+function systemLocales(): string[] {
+  if (!app.isReady()) return []
+  if (app.commandLine.hasSwitch('lang')) return [app.getLocale()]
+  const preferred = app.getPreferredSystemLanguages()
+  return preferred.length ? preferred : [app.getLocale()]
+}
+
 function resolve(): Language {
   const saved = loadSettings().language
   chosen = !!saved
-  // app.getLocale() is only meaningful once the app is ready.
-  return saved ?? languageForLocale(app.isReady() ? app.getLocale() : null)
+  return saved ?? languageForLocales(systemLocales())
 }
 
 export function getLanguage(): Language {

@@ -3,6 +3,7 @@
 // Checks the UI message files in src/shared/i18n/locales without building the app:
 //  - every language has exactly the keys of ko.ts (the reference) and the same placeholders,
 //  - every message formats (plural syntax included),
+//  - the system-language match on first run uses the language list (src/shared/i18n/locale.ts),
 //  - every key the code names (t('…'), text('…'), data-i18n="…") exists,
 //  - no Korean text is left hard-coded in UI code (lines told to the agent or matching page text
 //    are marked `i18n-ignore`).
@@ -35,6 +36,32 @@ for (const name of readdirSync(localesDir).filter((f) => f.endsWith('.ts'))) {
   locales.set(locale.code, { ...locale, file: name })
 }
 const ko = locales.get('ko')
+const { matchLanguage } = await loadTs(join(i18nDir, 'locale.ts'))
+
+test('system locales map to a UI language by code, else English', () => {
+  const supported = [...locales.keys()]
+  const pick = (systemLocales) => matchLanguage(systemLocales, supported, 'en')
+  for (const [system, want] of [
+    [['ko-KR'], 'ko'], [['ko'], 'ko'], [['ko_KR'], 'ko'],
+    [['en-US'], 'en'], [['en-GB'], 'en'], [['en'], 'en'],
+    [['ja-JP'], 'en'], [['fr-FR'], 'en'], [[], 'en'], [[''], 'en'], [[null, undefined], 'en'],
+    [['ja-JP', 'ko-KR', 'en-US'], 'ko'], [['ja', 'en-GB', 'ko'], 'en'], [['fr-FR', 'de-DE'], 'en']
+  ]) {
+    assert.equal(pick(system), want, `${JSON.stringify(system)} → ${want}`)
+  }
+})
+
+test('a language added to the list is matched with no other change', () => {
+  // A stand-in for a new ./locales file: only the list of codes grows.
+  const supported = [...locales.keys(), 'ja', 'zh-TW', 'zh-CN']
+  const pick = (systemLocales) => matchLanguage(systemLocales, supported, 'en')
+  assert.equal(pick(['ja-JP']), 'ja')
+  assert.equal(pick(['ja-JP', 'ko-KR']), 'ja')
+  assert.equal(pick(['fr-FR', 'ja', 'ko']), 'ja')
+  assert.equal(pick(['zh-TW']), 'zh-TW', 'an exact code wins over the first with the same language')
+  assert.equal(pick(['ko-KR']), 'ko')
+  assert.equal(matchLanguage(['ja-JP', 'ko-KR'], [...locales.keys()], 'en'), 'ko', 'without ja.ts, Japanese is skipped')
+})
 
 test('ko.ts is the reference language', () => {
   assert.ok(ko, 'src/shared/i18n/locales/ko.ts must export { code: "ko", … }')
