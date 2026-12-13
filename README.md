@@ -37,13 +37,15 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 1. 사용할 CLI 하나를 설치하고 터미널에서 로그인한다. PPB는 CLI 로그인으로 연결하므로 PPB에 API 키를 입력할 필요가 없다.
    - **Claude Code**는 [설치 안내](https://code.claude.com/docs/en/overview)를 따라 설치한 뒤 `claude`를 실행해 로그인한다.
    - **Codex**는 `npm i -g @openai/codex`로 설치한 뒤 `codex login`을 실행한다. [Codex CLI 안내](https://developers.openai.com/codex/cli/)
-2. PPB에서 웹 페이지를 열고 툴바의 **AI 패널** 버튼을 누른다. 패널 상단에서 사용할 에이전트를 고른다. 초록 점은 CLI가 설치되어 있다는 표시다.
+2. PPB에서 웹 페이지를 열고 툴바의 **AI 패널** 버튼을 누른다. 입력창 위의 Claude·Codex 탭에서 사용할 에이전트를 고른다. 초록 점은 CLI가 설치되어 있다는 표시다.
 3. 입력창에 “이 페이지의 핵심 내용을 세 줄로 요약해 줘”처럼 질문을 보낸다. 현재 탭은 기본으로 포함되고, 페이지에서 선택한 텍스트도 함께 전달된다. 질문에서 탭을 빼려면 입력창 위의 해당 탭 칩을 누른다.
 
 ## 주요 기능
 
 [공개 버전 v0.2.4](https://github.com/purpleCode53/PPB/releases/tag/v0.2.4) 기준이다.
 
+- **AI 모델** · AI 패널이나 보기 › AI 모델…에서 계정이 쓸 수 있는 모델을 고른다.
+- **모든 탭 보기** · `⇧⌘\`(Windows·Linux는 `Ctrl+Shift+\`)로 최대 12개 탭을 실시간으로 보고 조작한다.
 - **여러 탭 비교** · `+ 탭`으로 열린 탭을 골라 최대 6개 탭을 한 질문에 보낸다. Claude와 Codex는 각자 대화를 유지한다.
 - **페이지 조작과 테스트** · AI 패널에서 페이지 내 작업을 요청하면 내장 [Playwright MCP](https://github.com/microsoft/playwright-mcp)가 탭을 조작하고, 패널에 도구 실행 내역이 표시된다. 결제·전송·로그인 등 위험하다고 판단한 동작은 확인 카드에서 승인 여부를 묻는다. **■ 중단** 또는 `Esc`로 답변을 중단하거나, **멈추고 직접 하기**로 브라우저 조작을 즉시 끊고 직접 이어서 할 수 있다.
 - **캡처와 반복 지시** · 페이지 캡처를 AI 질문에 첨부하거나, 자주 쓰는 지시를 `/` 명령으로 저장해 다시 쓴다.
@@ -107,8 +109,8 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 - 보기 › 언어에서 앱 화면을 한국어 또는 영어로 전환할 수 있고, `PPB_LANGUAGE`로 언어를 고정할 수 있다. [#41](https://github.com/purpleCode53/PPB/pull/41)
 - 저장된 언어 선택이 없으면 OS의 선호 언어 목록에서 처음으로 지원되는 언어를 사용하며, 지원 언어가 없으면 영어로 시작한다. 새 언어 추가 방법은 README의 개발 안내에 있다. [#43](https://github.com/purpleCode53/PPB/pull/43)
 - AI 패널과 보기 › AI 모델…에서 진행 중인 대화의 Claude·Codex 모델을 다음 메시지부터 바꿀 수 있고, 환경변수로 모델을 고정할 수 있다. [#39](https://github.com/purpleCode53/PPB/pull/39)
-- 로그인한 계정에서 선택할 수 있는 모델을 버전과 함께 표시한다(예: Opus 5.5 · claude-opus-5-5). 조회 중·실패·미로그인 상태에서는 기본값만 표시한다. 목록을 다시 조회할 수 있고, 계정이 거부한 모델은 목록에서 제외된다. [#44](https://github.com/purpleCode53/PPB/pull/44)
-- 모든 탭 보기(⇧⌘\)에서 탭의 축소 화면을 실시간으로 보고 조작할 수 있다. 최대 12개가 실시간으로 표시되고 나머지는 스냅샷으로 표시된다. [#42](https://github.com/purpleCode53/PPB/pull/42)
+- 로그인한 계정에서 선택할 수 있는 모델을 버전과 함께 표시한다(예: Opus 5.5 · claude-opus-5-5). 조회 중이거나, 조회 실패·미로그인 상태이거나, CLI를 찾지 못하면 기본값만 표시한다. 목록을 다시 조회할 수 있고, 계정이 거부한 모델은 목록에서 제외된다. [#44](https://github.com/purpleCode53/PPB/pull/44)
+- 모든 탭 보기(`⇧⌘\`, Windows·Linux는 `Ctrl+Shift+\`)에서 탭의 축소 화면을 실시간으로 보고 조작할 수 있다. 최대 12개가 실시간으로 표시되고 나머지는 스냅샷으로 표시된다. [#42](https://github.com/purpleCode53/PPB/pull/42)
 - Claude와 Codex를 고르는 탭이 채팅 입력창 위로 이동했다. [#37](https://github.com/purpleCode53/PPB/pull/37)
 - AI 패널을 끌 때 실제로 붙을 영역만 표시한다. [#36](https://github.com/purpleCode53/PPB/pull/36)
 - macOS에서 앱 종료 전에 데이터를 저장하고, 종료가 멈추면 남은 프로세스를 정리한다. [#38](https://github.com/purpleCode53/PPB/pull/38)
