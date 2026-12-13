@@ -15,19 +15,19 @@ PPB는 Electron, React, TypeScript로 만든 데스크톱 AI 브라우저다. AI
 
 ## 다운로드 및 설치
 
-[GitHub Releases의 최신 버전](https://github.com/purpleCode53/PPB/releases/latest)에서 사용하는 플랫폼에 맞는 파일을 받는다. 다음 파일명과 기능은 [v0.2.3 릴리즈](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3) 기준이다.
+[GitHub Releases의 최신 버전](https://github.com/purpleCode53/PPB/releases/latest)에서 사용하는 플랫폼에 맞는 파일을 받는다. 다음 파일명과 기능은 [v0.2.4 릴리즈](https://github.com/purpleCode53/PPB/releases/tag/v0.2.4) 기준이다.
 
 | 플랫폼 | Assets 파일 | 설치 및 실행 |
 |---|---|---|
-| macOS (Apple Silicon, arm64) | `PPB-0.2.3-arm64.dmg` | DMG를 열고 PPB를 응용 프로그램 폴더로 옮긴 뒤 실행한다. |
-| Windows (x64) | `PPB-0.2.3-setup.exe` | 설치 파일을 실행하고 안내에 따라 설치한 뒤 PPB를 연다. |
-| Linux (x64) | `PPB-0.2.3.AppImage` | 다운로드한 파일에 실행 권한을 준 뒤 실행한다. |
+| macOS (Apple Silicon, arm64) | `PPB-0.2.4-arm64.dmg` | DMG를 열고 PPB를 응용 프로그램 폴더로 옮긴 뒤 실행한다. |
+| Windows (x64) | `PPB-0.2.4-setup.exe` | 설치 파일을 실행하고 안내에 따라 설치한 뒤 PPB를 연다. |
+| Linux (x64) | `PPB-0.2.4.AppImage` | 다운로드한 파일에 실행 권한을 준 뒤 실행한다. |
 
 Linux에서는 파일을 다운로드한 폴더에서 다음 명령을 실행한다. 다른 버전을 받았다면 파일명을 바꾼다.
 
 ```bash
-chmod +x PPB-0.2.3.AppImage
-./PPB-0.2.3.AppImage
+chmod +x PPB-0.2.4.AppImage
+./PPB-0.2.4.AppImage
 ```
 
 macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받은 앱이 확인되지 않은 개발자 경고로 차단되면, 한 번 열기를 시도한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**에서 해당 앱을 허용한다. [Apple의 앱 열기 안내](https://support.apple.com/ko-kr/102445)
@@ -42,7 +42,7 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 
 ## 주요 기능
 
-[공개 버전 v0.2.3](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3) 기준이다.
+[공개 버전 v0.2.4](https://github.com/purpleCode53/PPB/releases/tag/v0.2.4) 기준이다.
 
 - **여러 탭 비교** · `+ 탭`으로 열린 탭을 골라 최대 6개 탭을 한 질문에 보낸다. Claude와 Codex는 각자 대화를 유지한다.
 - **페이지 조작과 테스트** · AI 패널에서 페이지 내 작업을 요청하면 내장 [Playwright MCP](https://github.com/microsoft/playwright-mcp)가 탭을 조작하고, 패널에 도구 실행 내역이 표시된다. 결제·전송·로그인 등 위험하다고 판단한 동작은 확인 카드에서 승인 여부를 묻는다. **■ 중단** 또는 `Esc`로 답변을 중단하거나, **멈추고 직접 하기**로 브라우저 조작을 즉시 끊고 직접 이어서 할 수 있다.
@@ -102,6 +102,17 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 
 ## 최근 릴리즈
 
+### [v0.2.4](https://github.com/purpleCode53/PPB/releases/tag/v0.2.4) (2026-12-13 KST)
+
+- 보기 › 언어에서 앱 화면을 한국어 또는 영어로 전환할 수 있고, `PPB_LANGUAGE`로 언어를 고정할 수 있다. [#41](https://github.com/purpleCode53/PPB/pull/41)
+- 저장된 언어 선택이 없으면 OS의 선호 언어 목록에서 처음으로 지원되는 언어를 사용하며, 지원 언어가 없으면 영어로 시작한다. 새 언어 추가 방법은 README의 개발 안내에 있다. [#43](https://github.com/purpleCode53/PPB/pull/43)
+- AI 패널과 보기 › AI 모델…에서 진행 중인 대화의 Claude·Codex 모델을 다음 메시지부터 바꿀 수 있고, 환경변수로 모델을 고정할 수 있다. [#39](https://github.com/purpleCode53/PPB/pull/39)
+- 로그인한 계정에서 선택할 수 있는 모델을 버전과 함께 표시한다(예: Opus 5.5 · claude-opus-5-5). 조회 중·실패·미로그인 상태에서는 기본값만 표시한다. 목록을 다시 조회할 수 있고, 계정이 거부한 모델은 목록에서 제외된다. [#44](https://github.com/purpleCode53/PPB/pull/44)
+- 모든 탭 보기(⇧⌘\)에서 탭의 축소 화면을 실시간으로 보고 조작할 수 있다. 최대 12개가 실시간으로 표시되고 나머지는 스냅샷으로 표시된다. [#42](https://github.com/purpleCode53/PPB/pull/42)
+- Claude와 Codex를 고르는 탭이 채팅 입력창 위로 이동했다. [#37](https://github.com/purpleCode53/PPB/pull/37)
+- AI 패널을 끌 때 실제로 붙을 영역만 표시한다. [#36](https://github.com/purpleCode53/PPB/pull/36)
+- macOS에서 앱 종료 전에 데이터를 저장하고, 종료가 멈추면 남은 프로세스를 정리한다. [#38](https://github.com/purpleCode53/PPB/pull/38)
+
 ### [v0.2.3](https://github.com/purpleCode53/PPB/releases/tag/v0.2.3) (2026-12-11 KST)
 
 - 북마크를 끌어 순서를 바꾸고, 우클릭 메뉴에서 폴더를 만들거나 북마크를 폴더로 옮길 수 있다. [#27](https://github.com/purpleCode53/PPB/pull/27)
@@ -121,10 +132,6 @@ macOS용 PPB는 서명·공증 없이 배포된다. 공식 릴리즈에서 받�
 - 비밀번호를 저장하고 채울 수 있다.
 - AI가 위험한 동작을 하기 전에 확인 카드가 표시된다.
 - GitHub Actions가 macOS·Windows·Linux 설치 파일을 빌드해 배포한다.
-
-### [v0.2.1](https://github.com/purpleCode53/PPB/releases/tag/v0.2.1) (2026-12-10 KST)
-
-- AI 패널 너비를 드래그나 키보드로 조절할 수 있으며, 앱을 다시 열어도 조절한 너비가 유지된다.
 
 ## AI 연결 설정
 
