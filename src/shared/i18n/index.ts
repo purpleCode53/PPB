@@ -5,6 +5,12 @@
  * Each language is one file in ./locales exporting `{ code, name, messages }`; the files are picked
  * up here at build time, so adding a language is adding a file. ko.ts is the reference: its keys
  * are the message keys, and a key missing elsewhere falls back to Korean.
+ *
+ * To add a language: copy en.ts to ./locales/<code>.ts (a BCP 47 code such as `ja` or `zh-TW`), set
+ * `code` and `name` (in that language) and translate every message, then run `npm run check:i18n`.
+ * Nothing else changes: the system-language match on first run (languageForLocales), the
+ * View › Language menu, and the checks on settings.json, IPC and PPB_LANGUAGE (isLanguage) all
+ * read this list.
  * `npm run check:i18n` (test/i18n/check.mjs) compares the files' keys and placeholders.
  *
  * Only what people read goes through here. Prompts and safety instructions sent to the AI stay as
@@ -12,6 +18,7 @@
  */
 import ko from './locales/ko'
 import { formatMessage, type MessageParams } from './format'
+import { matchLanguage } from './locale'
 
 export * from './format'
 export * from './ipc'
@@ -49,15 +56,11 @@ export function isLanguage(value: unknown): value is Language {
 }
 
 /**
- * The UI language for a system locale (Electron's `app.getLocale()`, e.g. `ko`, `en-US`, `ja-JP`):
- * a language PPB has, matched by its primary subtag, else English.
+ * The UI language for the system's locales, most preferred first (e.g. `['ja-JP', 'ko-KR']` → `ko`):
+ * the first that matches a language in ./locales by code or language subtag, else English.
  */
-export function languageForLocale(locale: string | undefined | null): Language {
-  const lower = (locale ?? '').toLowerCase()
-  if (locales.has(lower)) return lower
-  const primary = lower.split(/[-_]/)[0]
-  for (const code of locales.keys()) if (code.toLowerCase().split('-')[0] === primary) return code
-  return DEFAULT_FOREIGN_LANGUAGE
+export function languageForLocales(systemLocales: readonly (string | null | undefined)[]): Language {
+  return matchLanguage(systemLocales, [...locales.keys()], DEFAULT_FOREIGN_LANGUAGE)
 }
 
 /** The message for `key` in `lang`, falling back to Korean, then to the key itself. */
