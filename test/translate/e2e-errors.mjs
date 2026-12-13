@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { fakeCliEnv } from '../fakeCli.mjs'
 const REPO = process.argv[2] ?? fileURLToPath(new URL('../..', import.meta.url))
 const OUT = process.argv[3] ?? mkdtempSync(join(tmpdir(), 'ppb-translate-e2e-'))
 const require = createRequire(join(REPO, 'package.json'))
@@ -16,10 +17,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 await sleep(500)
 const check = (n, ok, d = '') => console.log(`${ok ? '✅' : '❌'} ${n}${d ? ' — ' + d : ''}`)
 
+// Fake CLIs for both agents, except the copy-button check, which needs a real Claude translation
+// (`realClaude`: PPB finds the user's claude as usual; Codex stays a stub).
+function launchEnv(env) {
+  const out = { ...process.env, PPB_LANGUAGE: 'ko', ...fakeCliEnv(), ...env }
+  if (env.realClaude) {
+    if (process.env.PPB_CLAUDE_PATH) out.PPB_CLAUDE_PATH = process.env.PPB_CLAUDE_PATH
+    else delete out.PPB_CLAUDE_PATH
+  }
+  delete out.realClaude
+  return out
+}
+
 async function launch(env = {}) {
   const userData = mkdtempSync(join(tmpdir(), 'ppb-tr-'))
   writeFileSync(join(userData, 'translate.json'), JSON.stringify({ target: 'ko', consented: ['claude'] }))
-  const app = await _electron.launch({ executablePath: require('electron'), args: [join(REPO, 'out/main/index.js'), `--user-data-dir=${userData}`], cwd: REPO, env: { ...process.env, PPB_LANGUAGE: 'ko', ...env } })
+  const app = await _electron.launch({ executablePath: require('electron'), args: [join(REPO, 'out/main/index.js'), `--user-data-dir=${userData}`], cwd: REPO, env: launchEnv(env) })
   const ui = await app.firstWindow()
   await ui.waitForSelector('.toolbar')
   await app.evaluate(({ Menu }) => {
@@ -35,8 +48,8 @@ const go = async (ui, path) => {
 }
 const tbText = (ui) => ui.evaluate(() => document.querySelector('.translate')?.textContent ?? null)
 
-// 1) copy button + toolbar screenshot
-let { app, ui } = await launch()
+// 1) copy button + toolbar screenshot (the real Claude)
+let { app, ui } = await launch({ realClaude: true })
 await go(ui, '/en')
 await ui.screenshot({ path: join(OUT, 'toolbar-offer.png'), clip: { x: 0, y: 0, width: 1400, height: 90 } })
 await ui.click('.translate-main')

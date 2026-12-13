@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import electronPath from 'electron'
 import { _electron as electron } from 'playwright'
+import { fakeCliEnv } from '../fakeCli.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'ppb-i18n-'))
@@ -93,7 +94,7 @@ async function launch(profile, systemLang, env = {}) {
   const e = { ...process.env }
   delete e.ELECTRON_RENDERER_URL
   delete e.PPB_LANGUAGE
-  Object.assign(e, { PPB_CLAUDE_PATH: fakeClaude }, env)
+  Object.assign(e, fakeCliEnv({ claude: fakeClaude }), env)
   const langArgs = typeof systemLang === 'string' ? [`--lang=${systemLang}`] : []
   const requireArgs = typeof systemLang === 'string' ? [] : ['-r', fakePreferred]
   if (typeof systemLang !== 'string') e.PPB_TEST_PREFERRED_LANGUAGES = JSON.stringify(systemLang.preferred)

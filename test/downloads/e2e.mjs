@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { fakeCliEnv } from '../fakeCli.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const PORT = 8767
@@ -34,7 +35,7 @@ await new Promise((r) => setTimeout(r, 500))
 
 async function launch() {
   // The checks below read Korean UI text: pin the UI language.
-  const env = { ...process.env, PPB_LANGUAGE: 'ko' }
+  const env = { ...process.env, ...fakeCliEnv(), PPB_LANGUAGE: 'ko' }
   delete env.ELECTRON_RENDERER_URL
   const app = await electron.launch({ args: [root, `--user-data-dir=${profile}`], cwd: root, env })
   await app.evaluate(({ session, dialog, shell }, dir) => {

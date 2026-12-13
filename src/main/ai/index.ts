@@ -5,7 +5,7 @@ import { loadSettings, type CliAgentSettings } from '../settings'
 import { ClaudeCliProvider, type CliAgentOptions } from './claudeCli'
 import { CodexCliProvider } from './codexCli'
 import { findCli } from './findCli'
-import { setAnswering } from './models'
+import { markModelRefused, setAnswering } from './models'
 import { type AiProvider, type AskRequest, type AskResult, type BrowserAccess } from './provider'
 import type { MessageKey } from '@shared/i18n'
 import { t } from '../i18n'
@@ -110,6 +110,7 @@ class AgentHub implements AiProvider {
         path,
         // Read before each message: a model picked mid-conversation applies from the next one.
         model: () => spec.settings(loadSettings().ai).model,
+        onModelRefused: (model) => markModelRefused(id, model),
         // Per-agent folder outside the project; nothing is written into the repo.
         workDir: join(app.getPath('userData'), 'ai-workspace', id),
         browserMcp: () => this.browser.mcp(id),

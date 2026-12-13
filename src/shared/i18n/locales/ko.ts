@@ -619,6 +619,15 @@ const messages = {
   'model.unavailable': '모델 \'{model}\'을(를) 사용할 수 없습니다. 이름이 틀렸거나 이 계정에서 쓸 수 없는 모델입니다. 모델을 바꾸거나 기본값으로 되돌리세요.\n(CLI: {detail})',
   'model.settingsTitle': 'AI 모델',
   'model.settingsHint': '에이전트마다 사용할 모델입니다. 대화 중에 바꾸면 다음 메시지부터 적용됩니다.',
+  'model.defaultHintWith': 'CLI 기본 모델: {model}',
+  'model.offList': '{model} (목록에 없음)',
+  'model.offListHint': '저장된 모델 {model}이(가) 지금 목록에 없습니다',
+  'model.listLoading': '사용할 수 있는 모델을 확인하는 중…',
+  'model.listFailed': '모델 목록을 불러오지 못해 기본값만 선택할 수 있습니다',
+  'model.listMissing': '{agent} CLI를 찾지 못해 기본값만 선택할 수 있습니다',
+  'model.listSignedOut': '{agent} CLI에 로그인되어 있지 않아 기본값만 선택할 수 있습니다',
+  'model.listRetry': '다시 시도',
+  'model.listRefresh': '목록 새로 고침',
   // @end
 }
 

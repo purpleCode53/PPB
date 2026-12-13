@@ -619,6 +619,15 @@ const messages: LocaleDefinition['messages'] = {
   'model.unavailable': 'The model ‘{model}’ isn’t available. The name may be wrong, or this account can’t use it. Change the model or go back to the default.\n(CLI: {detail})',
   'model.settingsTitle': 'AI Models',
   'model.settingsHint': 'The model each agent uses. A change during a conversation applies from the next message.',
+  'model.defaultHintWith': 'CLI default: {model}',
+  'model.offList': '{model} (not in the list)',
+  'model.offListHint': 'The saved model {model} isn’t in the list now',
+  'model.listLoading': 'Checking which models are available…',
+  'model.listFailed': 'Couldn’t read the model list, so only Default can be selected',
+  'model.listMissing': 'The {agent} CLI wasn’t found, so only Default can be selected',
+  'model.listSignedOut': 'The {agent} CLI isn’t signed in, so only Default can be selected',
+  'model.listRetry': 'Try again',
+  'model.listRefresh': 'Refresh list',
   // @end
 }
 

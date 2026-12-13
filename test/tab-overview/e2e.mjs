@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import electronPath from 'electron'
 import { _electron as electron } from 'playwright'
+import { fakeCliEnv } from '../fakeCli.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'ppb-tab-overview-'))
@@ -203,7 +204,7 @@ async function errorPageAndSite(order, n) {
 }
 
 async function launch() {
-  const env = { ...process.env, PPB_LANGUAGE: 'ko' }
+  const env = { ...process.env, ...fakeCliEnv(), PPB_LANGUAGE: 'ko' }
   delete env.ELECTRON_RENDERER_URL
   app = await electron.launch({ executablePath: electronPath, args: [root, `--user-data-dir=${profile}`], cwd: root, env })
   ui = await app.firstWindow()

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import WebSocket from 'ws'
+import { fakeCliEnv } from '../fakeCli.mjs'
 
 assert.equal(process.platform, 'darwin')
 assert.ok(process.argv[2], 'Pass the path to a locally packaged PPB.app')
@@ -144,7 +145,7 @@ async function run(round, stalledExit = false) {
     env: {
       ...process.env,
       PPB_AUTOMATION_EXPOSE: '1',
-      PPB_CLAUDE_PATH: cli,
+      ...fakeCliEnv({ claude: cli }),
       PPB_TEST_CLI_PIDS: cliFile
     },
     stdio: ['ignore', 'pipe', 'pipe']
