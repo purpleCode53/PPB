@@ -28,6 +28,8 @@ export interface CliAgentOptions {
    * default). A change applies from the next message and keeps the conversation.
    */
   model: () => string | undefined
+  /** The CLI refused the model on use (not found / not available to the account): it leaves the picker. */
+  onModelRefused?: (model: string) => void
   /** Working directory for the CLI process; kept outside the project so nothing is written into the repo. */
   workDir: string
   /** The MCP server that lets the agent operate the browser's tabs. */
@@ -113,6 +115,7 @@ export class ClaudeCliProvider implements AiProvider {
     }
     const error = String(response?.error ?? 'no answer')
     if (response?.error_code === 'not_found' || /not found/i.test(error)) {
+      if (model) this.options.onModelRefused?.(model)
       throw new Error(t('model.unavailable', { model: model || t('model.default'), detail: error }))
     }
     // This CLI can't switch in place: start over with the new model.
@@ -300,6 +303,7 @@ export class ClaudeCliProvider implements AiProvider {
       if (pending.stopped) pending.resolve({ stopped: true })
       else if (msg.is_error || msg.subtype !== 'success') {
         const detail = msg.result || msg.errors?.join('\n') || t('ai.cliError', { cli: 'Claude', detail: String(msg.subtype) })
+        if (pending.modelError && pending.model) this.options.onModelRefused?.(pending.model)
         pending.reject(
           new Error(pending.modelError ? t('model.unavailable', { model: pending.model || t('model.default'), detail }) : detail)
         )

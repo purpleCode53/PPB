@@ -387,6 +387,7 @@ export class CodexCliProvider implements AiProvider {
         if (params.willRetry) return
         pending.error = params.error?.message ?? params.message
         if (params.error?.codexErrorInfo === 'modelNotFound') {
+          if (pending.model) this.options.onModelRefused?.(pending.model)
           pending.modelError = t('model.unavailable', { model: pending.model || t('model.default'), detail: String(pending.error ?? 'model not found') })
         }
         return

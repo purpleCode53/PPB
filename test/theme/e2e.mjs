@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { fakeCliEnv } from '../fakeCli.mjs'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const output = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(tmpdir(), 'ppb-theme-'))
@@ -30,7 +31,7 @@ printf '%s\\n' '${reply}'
 await writeFile(join(profile, 'translate.json'), JSON.stringify({ target: 'ko', consented: ['claude'] }))
 
 async function launch() {
-  const env = { ...process.env, PPB_LANGUAGE: 'ko', PPB_CLAUDE_MODEL: 'env-model', PPB_CLAUDE_PATH: fakeAgent, PPB_AI_AGENT: 'claude' }
+  const env = { ...process.env, PPB_LANGUAGE: 'ko', PPB_CLAUDE_MODEL: 'env-model', ...fakeCliEnv({ claude: fakeAgent }), PPB_AI_AGENT: 'claude' }
   delete env.ELECTRON_RENDERER_URL
   const app = await electron.launch({ args: [repo, `--user-data-dir=${profile}`], cwd: repo, env })
   apps.push(app)

@@ -6,6 +6,7 @@ import type { AiAgentId } from '@shared/types'
 import { TRANSLATE_LANGUAGES, type TranslateLanguage } from '@shared/translate'
 import { loadSettings } from '../settings'
 import { cliEnv, findCli } from '../ai/findCli'
+import { markModelRefused } from '../ai/models'
 import { t } from '../i18n'
 
 /**
@@ -87,6 +88,8 @@ export function explain(agent: AiAgentId, detail: string, model?: string): strin
   const name = agent === 'codex' ? 'Codex' : 'Claude'
   // Translation runs on the panel's model (ai.<agent>.model); say so when the CLI refuses it.
   if (/issue with the selected model|model_not_found|modelnotfound|model\b.*\b(not found|not supported|does not exist|not available|no access)/.test(d)) {
+    // The account can't use it: it leaves the pickers too.
+    if (model) markModelRefused(agent, model)
     return t('model.translateUnavailable', { agent: name, model: model || t('model.default') })
   }
   if (/rate.?limit|usage limit|limit reached|hit your limit|quota|too many requests|\b429\b|credit balance/.test(d)) {

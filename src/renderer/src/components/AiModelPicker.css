@@ -180,3 +180,34 @@
 .model-dialog-row .model-select select {
   min-width: 200px;
 }
+
+/* Why only 기본값 is offered, with 다시 시도 / 새로 고침. */
+.model-dialog-status {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.model-dialog-status button {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.model-dialog-status button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.model-dialog-status button:disabled {
+  opacity: 0.55;
+}
